@@ -7,8 +7,8 @@ from sqlalchemy.engine import URL
 from queries import QUERIES
 
 REQUIRED_TABLES = {
-    "dash_kpi", "dash_day_hour", "dash_customer", "dash_order_number", "dash_product",
-    "dash_dept_day_hour", "dash_basket_size", "dash_dept_pair", "v_order_lines_dept",
+    "dash_kpi", "dash_day_hour", "dash_customer", "dash_customer_reorder", "dash_product",
+    "dash_dept_day_hour", "v_order_lines_dept",
 }
 
 

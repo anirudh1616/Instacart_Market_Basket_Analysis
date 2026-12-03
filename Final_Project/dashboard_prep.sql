@@ -52,6 +52,17 @@ SELECT user_id, total_orders, avg_gap_days,
 FROM per_user;
 ALTER TABLE dash_customer ADD PRIMARY KEY (user_id);
 
+-- MEMBER 2 (ADVANCED 3): product lines and reordered lines per customer.
+-- The CTE from ADVANCED 3 without HAVING, so the dashboard slider applies the minimum.
+DROP TABLE IF EXISTS dash_customer_reorder;
+CREATE TABLE dash_customer_reorder AS
+SELECT o.user_id, COUNT(*) AS product_lines, SUM(op.reordered) AS reordered_lines
+FROM orders AS o
+JOIN order_products AS op ON op.order_id = o.order_id
+WHERE op.reordered IN (0, 1)
+GROUP BY o.user_id;
+ALTER TABLE dash_customer_reorder ADD PRIMARY KEY (user_id);
+
 -- MEMBER 3: one row per purchased product.
 DROP TABLE IF EXISTS dash_product;
 CREATE TABLE dash_product AS

@@ -3,6 +3,8 @@
 Run from this folder:  streamlit run app.py
 Flow: MySQL -> SQLAlchemy (db.py) -> pandas -> Plotly -> Streamlit.
 All SQL is in queries.py. Day codes stay numeric (0-6), as in the team's SQL files.
+Two charts per member: the same two shown on that member's dashboard slide.
+The presented query is always the first chart in each tab.
 """
 import re
 import time
@@ -19,7 +21,6 @@ from queries import QUERIES
 
 # Same colors as the charts in the team's cleaning notebook.
 BLUE, ORANGE, GRAY = "#0072B2", "#D55E00", "#A5AFBB"
-BLUES = [[0, "#EAF3FA"], [0.5, "#5BA3CF"], [1, "#004A75"]]
 INK = "#1F2937"
 
 st.set_page_config(page_title="Instacart Shopping Patterns", page_icon="🛒", layout="wide")
@@ -61,15 +62,20 @@ def hbar(labels, values, colors, text, hover, x_title, y_title):
     return fig
 
 
-def chart(name, title, params, build, insight, table=False):
+def chart(name, title, params, build, insight, table=False, label=None):
     """Draw one chart block: title, chart, insight, SQL, and optional table + CSV."""
     info = QUERIES[name]
     st.markdown(f"#### {title}")
+    if label:
+        st.caption(label)
     try:
         with st.spinner("Querying MySQL..."):
             df = query(name, **params)
-    except SQLAlchemyError:
-        st.error("🔴 This query failed. Check that MySQL is still running, then reload the page.")
+    except (SQLAlchemyError, pd.errors.DatabaseError) as error:
+        if "doesn't exist" in str(error):
+            st.error(" A summary table is missing. Run `dashboard_prep.sql`, then reload the page.")
+        else:
+            st.error(" This query failed. Check that MySQL is still running, then reload the page.")
         return
     if df.empty:
         st.info("No rows match these filters. Try a lower minimum or a wider range.")
@@ -117,14 +123,14 @@ except (FileNotFoundError, KeyError):
              "`.streamlit/secrets.toml` and fill in your MySQL password.")
     st.stop()
 except (SQLAlchemyError, RuntimeError):
-    st.error("🔴 Cannot connect to MySQL. Check that the server is running and that the host, "
+    st.error(" Cannot connect to MySQL. Check that the server is running and that the host, "
              "user, password and database in `.streamlit/secrets.toml` are correct. Then reload the page.")
     st.stop()
 if missing:
-    st.warning("🟡 Connected to MySQL, but these objects are missing: " + ", ".join(f"`{m}`" for m in missing)
+    st.warning(" Connected to MySQL, but these objects are missing: " + ", ".join(f"`{m}`" for m in missing)
                + ". Run `views.sql`, `indexes.sql` and `dashboard_prep.sql`, then reload the page.")
     st.stop()
-st.caption(f"🟢 Connected to MySQL {version}, database `{st.secrets['mysql']['database']}`")
+st.caption(f" Connected to MySQL {version}, database `{st.secrets['mysql']['database']}`")
 
 
 # ------------------------------------------------------------------- filters
@@ -140,7 +146,8 @@ def sidebar():
         hour_from, hour_to = st.slider("Hour range", 0, 23, (0, 23))
         dept = st.selectbox("Department", [0] + list(names), format_func=lambda i: names.get(i, "All departments"))
         top_n = st.slider("Top-N", 5, 20, 10)
-        min_lines = st.select_slider("Minimum order lines", [20, 100, 500, 1000, 5000, 10000, 50000], value=100,
+        min_lines = st.select_slider("Minimum order lines (products, aisles)",
+                                     [20, 100, 500, 1000, 5000, 10000, 50000], value=100,
                                      help="Hides products and aisles with too few order lines to give a reliable rate.")
         st.caption("Each chart lists the filters it uses.")
         if st.button("Clear cached results"):
@@ -165,25 +172,36 @@ def kpi_row():
 
 # ------------------------------------------------------------------ member 1
 def tab_member_1():
-    def heatmap(df):
-        grid = df.pivot(index="order_dow", columns="order_hour_of_day", values="total_orders")
-        fig = go.Figure(go.Heatmap(
-            z=grid.values, x=grid.columns, y=[str(d) for d in grid.index], colorscale=BLUES, xgap=2, ygap=2,
-            colorbar=dict(title="Orders", tickformat="~s"),
-            hovertemplate="Day %{y}, hour %{x}<br>%{z:,.0f} orders<extra></extra>"))
-        style(fig, "Hour of day (0-23)", "Day code (0-6)")
-        fig.update_xaxes(dtick=1, showgrid=False)
-        fig.update_yaxes(type="category", autorange="reversed", showgrid=False)
+    # Chart 1: ADVANCED 4 (presented) - average gap by time of day vs the overall average.
+    def gap(df):
+        overall = df["overall_avg"].iloc[0]
+        fig = go.Figure(go.Bar(
+            x=df["time_group"].str[3:], y=df["avg_days_between_orders"], width=0.5,
+            marker_color=[BLUE if v <= overall else ORANGE for v in df["avg_days_between_orders"]],
+            text=[f"{v:.2f} ({d:+.2f})" for v, d in zip(df["avg_days_between_orders"], df["diff_from_overall_avg"])],
+            textposition="inside", insidetextanchor="end", textfont=dict(color="white"),
+            customdata=df["repeat_orders"],
+            hovertemplate="%{x}<br>%{y:.2f} days<br>%{customdata:,.0f} repeat orders<extra></extra>"))
+        style(fig, "Time of day of the order", "Average days since previous order")
+        fig.add_hline(y=overall, line=dict(color=INK, width=2, dash="dash"),
+                      annotation_text=f"Overall average {overall:.2f} days", annotation_position="top right")
+        fig.update_yaxes(range=[0, df["avg_days_between_orders"].max() * 1.15])
         return fig
 
-    def heatmap_insight(df):
-        top = df.loc[df["total_orders"].idxmax()]
-        return (f"The busiest slot is day {top.order_dow:.0f} at hour {top.order_hour_of_day:.0f}, "
-                f"with {top.total_orders:,.0f} orders.")
+    def gap_insight(df):
+        low = df.loc[df["avg_days_between_orders"].idxmin()]
+        high = df.loc[df["avg_days_between_orders"].idxmax()]
+        return (f"{low.time_group[3:]} orders follow the shortest gap ({low.avg_days_between_orders:.2f} days, "
+                f"{low.diff_from_overall_avg:+.2f} vs the overall {low.overall_avg:.2f}) and "
+                f"{high.time_group[3:].lower()} orders the longest ({high.avg_days_between_orders:.2f}, "
+                f"{high.diff_from_overall_avg:+.2f}). Blue bars are at or below the overall average, orange above. "
+                "A gap of 30 means 30 or more days, so averages are capped.")
 
-    chart("m1_heatmap", "When do customers place the most orders?", TIME, heatmap, heatmap_insight)
+    chart("m1_gap", "How long do customers wait between orders, by time of day?", TIME, gap, gap_insight,
+          table=True, label="ADVANCED 4 (presented) · CASE + scalar subquery")
     st.divider()
 
+    # Chart 2: ADVANCED 2 - orders per hour and the change from the hour before.
     def hourly(df):
         peak = df["total_orders"].max()
         fig = make_subplots(rows=2, cols=1, shared_xaxes=True, row_heights=[0.6, 0.4], vertical_spacing=0.08)
@@ -209,34 +227,37 @@ def tab_member_1():
                      f"(+{jump.difference:,.0f} over the hour before)")
         return text + "."
 
-    chart("m1_hourly", "How do orders change from one hour to the next?", TIME, hourly, hourly_insight, table=True)
-    st.divider()
-
-    def gap(df):
-        fig = go.Figure(go.Bar(
-            x=df["time_group"].str[3:], y=df["avg_days_between_orders"], marker_color=BLUE, width=0.5,
-            text=df["avg_days_between_orders"].map("{:.2f}".format), textposition="outside",
-            customdata=df["repeat_orders"],
-            hovertemplate="%{x}<br>%{y:.2f} days<br>%{customdata:,.0f} repeat orders<extra></extra>"))
-        style(fig, "Time of day of the order", "Average days since previous order")
-        fig.update_yaxes(range=[0, df["avg_days_between_orders"].max() * 1.15])
-        return fig
-
-    def gap_insight(df):
-        if len(df) < 2:
-            return f"The average gap is {df['avg_days_between_orders'].iloc[0]:.2f} days in this time range."
-        low = df.loc[df["avg_days_between_orders"].idxmin()]
-        high = df.loc[df["avg_days_between_orders"].idxmax()]
-        return (f"{low.time_group[3:]} orders follow the shortest gaps ({low.avg_days_between_orders:.2f} days) and "
-                f"{high.time_group[3:].lower()} orders the longest ({high.avg_days_between_orders:.2f} days), "
-                f"a difference of {high.avg_days_between_orders - low.avg_days_between_orders:.2f} days. "
-                "A gap of 30 means 30 or more days, so averages are capped.")
-
-    chart("m1_gap", "Do ordering gaps differ by time of day?", TIME, gap, gap_insight)
+    chart("m1_hourly", "How do orders change from one hour to the next?", TIME, hourly, hourly_insight,
+          table=True, label="ADVANCED 2 · window function LAG()")
 
 
 # ------------------------------------------------------------------ member 2
 def tab_member_2():
+    # Chart 1: ADVANCED 3 (presented) - top customers by share of reordered items.
+    min_lines = st.select_slider("Minimum product lines per customer", [20, 50, 100, 200, 500, 1000], value=20,
+                                 key="m2_min_lines", help="Same as HAVING COUNT(*) >= 20 in ADVANCED 3.")
+
+    def top_reorder(df):
+        fig = hbar([f"Customer {u}" for u in df["user_id"]], df["reorder_pct"], BLUE,
+                   df["reorder_pct"].map("{:.1f}%".format),
+                   [f"Customer {u}<br>{r:.2f}% reordered (rank {k})<br>{rl:,.0f} of {pl:,.0f} product lines"
+                    for u, r, k, rl, pl in zip(df["user_id"], df["reorder_pct"], df["reorder_rank"],
+                                               df["reordered_lines"], df["product_lines"])],
+                   "Reordered product lines (%)", "Customer")
+        fig.update_xaxes(range=[0, 112], tickvals=[0, 20, 40, 60, 80, 100])
+        return fig
+
+    def top_reorder_insight(df):
+        top, last = df.iloc[0], df.iloc[-1]
+        return (f"Among customers with at least {min_lines} product lines, customer {int(top.user_id)} reorders "
+                f"{top.reorder_pct:.1f}% of {top.product_lines:,.0f} lines, and all top {len(df)} reorder at least "
+                f"{last.reorder_pct:.1f}%: these customers buy almost only what they bought before.")
+
+    chart("m2_top_reorder", "Which customers reorder the most?", {"min_lines": min_lines, "top_n": TOP_N},
+          top_reorder, top_reorder_insight, table=True, label="ADVANCED 3 (presented) · CTE + JOIN + HAVING + RANK()")
+    st.divider()
+
+    # Chart 2: ADVANCED 1 - customers grouped by their average gap between orders.
     min_orders = st.slider("Minimum orders per customer", 1, 50, 1, key="min_orders",
                            help="Used by the customer segment chart.")
 
@@ -250,53 +271,17 @@ def tab_member_2():
     def segments_insight(df):
         top = df.loc[df["customers"].idxmax()]
         loyal = df.loc[df["avg_orders"].idxmax()]
+        if top.customer_segment == loyal.customer_segment:
+            return (f"{top.customer_segment[3:]} customers are the largest group here ({top.pct_of_customers:.1f}%) "
+                    f"and also place the most orders ({top.avg_orders:.1f} on average)."
+                    + (f" Among customers with at least {min_orders} orders, nobody orders less often than every two weeks."
+                       if df["customer_segment"].str[0].isin(["1", "2"]).all() else ""))
         return (f"The largest segment is {top.customer_segment[3:]} with {top.pct_of_customers:.1f}% of customers, while "
-                f"{loyal.customer_segment[3:]} customers place the most orders ({loyal.avg_orders:.1f} on average).")
+                f"{loyal.customer_segment[3:]} customers are only {loyal.pct_of_customers:.1f}% but place the most orders "
+                f"({loyal.avg_orders:.1f} on average).")
 
     chart("m2_segments", "How often do customers come back?", {"min_orders": min_orders},
-          segments, segments_insight, table=True)
-    st.divider()
-
-    threshold = st.slider("Days of change that count as more or less often", 1, 7, 2, key="threshold")
-
-    def trend(df):
-        colors = {"Ordering more often": BLUE, "Ordering less often": ORANGE, "About the same": GRAY}
-        return hbar(df["trend"].tolist(), df["customers"], [colors[t] for t in df["trend"]],
-                    [f"{c:,.0f} ({p:.1f}%)" for c, p in zip(df["customers"], df["pct_of_customers"])],
-                    [f"{t}<br>{c:,.0f} customers<br>Early gap {e:.1f} days, recent gap {r:.1f} days" for t, c, e, r in
-                     zip(df["trend"], df["customers"], df["avg_early_gap_days"], df["avg_recent_gap_days"])],
-                    "Customers with 15 or more orders", "Change in ordering gap")
-
-    def trend_insight(df):
-        pct = df.set_index("trend")["pct_of_customers"]
-        more, less = pct.get("Ordering more often", 0), pct.get("Ordering less often", 0)
-        word = "more" if more > less else "less"
-        return (f"Among experienced customers, {more:.1f}% now order more often and {less:.1f}% less often than in "
-                f"their first orders, so experienced customers who change tend to order {word} often.")
-
-    chart("m2_trend", "Are experienced customers ordering more or less often?", {"threshold": threshold},
-          trend, trend_insight, table=True)
-    st.divider()
-
-    def basket(df):
-        fig = go.Figure(go.Scatter(
-            x=df["order_number"], y=df["avg_products_per_order"], mode="lines", line=dict(color=BLUE, width=2),
-            customdata=df["number_of_orders"],
-            hovertemplate="Order number %{x}<br>%{y:.2f} products on average<br>"
-                          "%{customdata:,.0f} orders<extra></extra>"))
-        style(fig, "Order number (1 = a customer's first order)", "Average products per order")
-        fig.update_yaxes(rangemode="tozero")
-        fig.update_layout(hovermode="x")
-        return fig
-
-    def basket_insight(df):
-        first, last = df.iloc[0], df.iloc[-1]
-        return (f"Average basket size goes from {first.avg_products_per_order:.1f} products at order "
-                f"{first.order_number:.0f} to {last.avg_products_per_order:.1f} at order {last.order_number:.0f}, but only "
-                f"{last.number_of_orders:,.0f} orders are behind that last point "
-                f"(compared with {first.number_of_orders:,.0f} at the first).")
-
-    chart("m2_basket", "Do baskets grow as customers place more orders?", TIME, basket, basket_insight, table=True)
+          segments, segments_insight, table=True, label="ADVANCED 1 · CTE + CASE + window over GROUP BY")
 
 
 # ------------------------------------------------------------------ member 3
@@ -304,10 +289,11 @@ def tab_member_3():
     rates = {"dept": DEPT, "min_lines": MIN_LINES, "top_n": TOP_N}
     where = f"in {DEPT_NAME}" if DEPT_NAME else "in the store"
 
+    # Chart 1: ADVANCED 1 (presented) - products ranked by reorder rate with RANK().
     def products(df):
         fig = hbar(df["product_name"].tolist(), df["reorder_pct"], BLUE, df["reorder_pct"].map("{:.1f}%".format),
-                   [f"{n}<br>Aisle: {a}<br>{r:.2f}% reordered<br>{c:,.0f} order lines" for n, a, r, c in
-                    zip(df["product_name"], df["aisle"], df["reorder_pct"], df["product_lines"])],
+                   [f"{n}<br>Aisle: {a}<br>{r:.2f}% reordered (rank {k})<br>{c:,.0f} order lines" for n, a, r, k, c in
+                    zip(df["product_name"], df["aisle"], df["reorder_pct"], df["reorder_rate_rank"], df["product_lines"])],
                    "Reorder rate (% of product lines)", "Product")
         fig.update_xaxes(range=[0, 108], tickvals=[0, 20, 40, 60, 80, 100])
         return fig
@@ -317,9 +303,11 @@ def tab_member_3():
         return (f"{top.product_name} has the highest reorder rate {where}: {top.reorder_pct:.1f}% of its "
                 f"{top.product_lines:,.0f} order lines are repeat purchases.")
 
-    chart("m3_products", "Which products do customers reorder most?", rates, products, products_insight, table=True)
+    chart("m3_products", "Which products do customers reorder most?", rates, products, products_insight,
+          table=True, label="ADVANCED 1 (presented) · CTE + window function RANK()")
     st.divider()
 
+    # Chart 2: ADVANCED 4 - aisles above or below the overall reorder rate.
     def aisles(df):
         overall = df["overall_reorder_pct"].iloc[0]
         fig = hbar(df["aisle"].tolist(), df["aisle_reorder_pct"],
@@ -341,31 +329,16 @@ def tab_member_3():
                 "Blue bars are at or above the overall rate, orange bars are below it.")
 
     chart("m3_aisles", f"Which aisles are above or below the overall reorder rate? (highest {TOP_N} and lowest {TOP_N})",
-          rates, aisles, aisles_insight, table=True)
-    st.divider()
-
-    aisle_list = query("m3_aisle_list", dept=DEPT)
-    names = dict(zip(aisle_list["aisle_id"], aisle_list["aisle"]))
-    aisle_id = st.selectbox("Choose an aisle", list(names), format_func=names.get, key=f"aisle_{DEPT}",
-                            help="Sorted by order lines. The Department filter limits this list.")
-
-    def top3(df):
-        return hbar(df["product_name"].tolist(), df["product_lines"], BLUE, df["product_lines"].map("{:,.0f}".format),
-                    [f"{n}<br>{c:,.0f} order lines<br>{r:.1f}% reordered" for n, c, r in
-                     zip(df["product_name"], df["product_lines"], df["reorder_pct"])],
-                    "Product lines", "Product")
-
-    def top3_insight(df):
-        top = df.iloc[0]
-        return (f"{top.product_name} leads {top.aisle} with {top.product_lines:,.0f} order lines, "
-                f"and {top.reorder_pct:.1f}% of them are reorders.")
-
-    chart("m3_aisle_top3", "What are the top 3 products in this aisle?", {"aisle_id": int(aisle_id)},
-          top3, top3_insight)
+          rates, aisles, aisles_insight, table=True, label="ADVANCED 4 · derived table + CROSS JOIN overall rate")
 
 
 # ------------------------------------------------------------------ member 4
 def tab_member_4():
+    # Chart 1: ADVANCED 6 (presented) - late-night share vs all day, plus the live view/index check.
+    late_night()
+    st.divider()
+
+    # Chart 2: ADVANCED 1 - share of all product lines per department.
     def share(df):
         return hbar(df["department"].tolist(), df["pct_of_product_lines"],
                     [ORANGE if d == DEPT else BLUE for d in df["department_id"]],
@@ -384,60 +357,8 @@ def tab_member_4():
                      f"with {row.pct_of_product_lines:.1f}%.")
         return text
 
-    chart("m4_share", "Which departments fill the basket?", TIME, share, share_insight, table=True)
-    st.divider()
-
-    def baskets(df):
-        fig = go.Figure(go.Bar(
-            x=df["basket_group"].str[3:], y=df["baskets"], marker_color=BLUE, width=0.5,
-            text=[f"{b:,.0f} ({p:.1f}%)" for b, p in zip(df["baskets"], df["pct_of_baskets"])], textposition="outside",
-            customdata=df[["avg_product_lines", "reorder_pct_of_lines"]],
-            hovertemplate="%{x}<br>%{y:,.0f} baskets<br>%{customdata[0]:.1f} products on average"
-                          "<br>%{customdata[1]:.1f}% of lines reordered<extra></extra>"))
-        style(fig, "Basket size (product lines)", "Baskets")
-        fig.update_yaxes(range=[0, df["baskets"].max() * 1.15])
-        return fig
-
-    def baskets_insight(df):
-        top = df.loc[df["baskets"].idxmax()]
-        return (f"{top.basket_group[3:]} baskets are the most common ({top.pct_of_baskets:.1f}%), with "
-                f"{top.avg_product_lines:.1f} products on average.")
-
-    chart("m4_baskets", "Are baskets small, medium or large?", TIME, baskets, baskets_insight, table=True)
-    st.divider()
-
-    def pairs(df):
-        both = pd.concat([df, df.rename(columns={"department_1": "department_2", "department_2": "department_1"})])
-        order = both.groupby("department_1")["baskets_together"].sum().sort_values(ascending=False).index
-        grid = both.pivot(index="department_1", columns="department_2", values="baskets_together")
-        grid = grid.reindex(index=order, columns=order)
-        fig = go.Figure(go.Heatmap(
-            z=grid.values, x=order, y=order, colorscale=BLUES, xgap=1, ygap=1, hoverongaps=False,
-            colorbar=dict(title="Baskets", tickformat="~s"),
-            hovertemplate="%{y} + %{x}<br>%{z:,.0f} baskets<extra></extra>"))
-        style(fig, "Department", "Department", height=640)
-        fig.update_xaxes(tickangle=-45, showgrid=False)
-        fig.update_yaxes(autorange="reversed", showgrid=False)
-        return fig
-
-    def pairs_insight(df):
-        top = df.iloc[0]
-        return (f"{top.department_1.capitalize()} and {top.department_2} are bought together most often, "
-                f"in {top.baskets_together:,.0f} baskets.")
-
-    chart("m4_pairs", "Which departments are bought together?", TIME, pairs, pairs_insight)
-
-    top_params = {**TIME, "dept": DEPT, "top_n": TOP_N}
-    top_pairs = query("m4_top_pairs", **top_params)
-    st.markdown(f"**Top {TOP_N} pairs" + (f" with {DEPT_NAME}**" if DEPT_NAME else "**"))
-    st.dataframe(top_pairs, hide_index=True, width="stretch",
-                 column_config={"baskets_together": st.column_config.NumberColumn(format="localized")})
-    st.download_button("Download CSV", top_pairs.to_csv(index=False).encode("utf-8"), file_name="m4_top_pairs.csv",
-                       mime="text/csv", key="csv_m4_top_pairs", on_click="ignore")
-    st.caption(f"Filters used: {QUERIES['m4_top_pairs']['filters']}.")
-    sql_expander("m4_top_pairs", top_params)
-    st.divider()
-    late_night()
+    chart("m4_share", "Which departments fill the basket?", TIME, share, share_insight,
+          table=True, label="ADVANCED 1 · CTE + window SUM() OVER () + RANK()")
 
 
 @st.fragment
@@ -460,8 +381,8 @@ def late_night():
                 f"({up.all_day_pct:.1f}% to {up.late_night_pct:.1f}%) and {down.department} loses the most "
                 f"({down.all_day_pct:.1f}% to {down.late_night_pct:.1f}%).")
 
-    chart("m4_late_night", "What do customers buy late at night?",
-          {"start_hour": start_hour}, late, late_insight, table=True)
+    chart("m4_late_night", "What do customers buy late at night?", {"start_hour": start_hour}, late, late_insight,
+          table=True, label="ADVANCED 6 (presented) · view + index + STRAIGHT_JOIN")
     live_check({"start_hour": start_hour})
 
 
@@ -499,7 +420,7 @@ def live_check(params):
                 st.warning("The live result differs from the chart. Run `dashboard_prep.sql` again.")
             sql_expander("m4_late_live", params)
     except SQLAlchemyError:
-        st.error("🔴 The live query failed. Check that MySQL is still running, then reload the page.")
+        st.error("The live query failed. Check that MySQL is still running, then reload the page.")
 
 
 # ---------------------------------------------------------------------- page
@@ -515,5 +436,5 @@ try:
             with tab:
                 render()
 except SQLAlchemyError:
-    st.error("🔴 A database query failed. Check that MySQL is still running and that "
+    st.error(" A database query failed. Check that MySQL is still running and that "
              "`dashboard_prep.sql` finished, then reload the page.")
