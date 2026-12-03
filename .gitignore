@@ -1,0 +1,9 @@
+# Database password for the dashboard
+.streamlit/secrets.toml
+secrets.toml
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

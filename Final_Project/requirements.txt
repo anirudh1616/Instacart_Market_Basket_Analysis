@@ -1,0 +1,6 @@
+streamlit>=1.68
+pandas>=2.2.3
+plotly>=6.0
+sqlalchemy>=2.0
+pymysql>=1.1
+cryptography>=42

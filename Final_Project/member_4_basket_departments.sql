@@ -118,3 +118,32 @@ JOIN departments AS d ON d.department_id = r.department_id
 WHERE r.department_rank = 1
 ORDER BY r.order_id, d.department
 LIMIT 50;
+
+-- =====================================================================
+-- ADDED FOR THE FINAL DASHBOARD: view, index, and late-night query.
+-- Run views.sql and indexes.sql first. They create v_order_lines_dept and
+-- idx_orders_hour, and indexes.sql shows EXPLAIN before and after the index.
+-- =====================================================================
+
+-- ADVANCED 6: What do customers buy late at night (hour 22 and later)?
+-- Uses the view (4-table join) and the index on orders(order_hour_of_day).
+-- STRAIGHT_JOIN makes MySQL start from orders. Without it, MySQL 8.0 ignored the
+-- index and checked all 33.8 million product lines: 133 s instead of 9 s with a
+-- 1 GB buffer pool. With the default 128 MB, this version takes about a minute.
+SELECT v.department, COUNT(*) AS product_lines,
+       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 2) AS late_night_pct,
+       RANK() OVER (ORDER BY COUNT(*) DESC) AS department_rank
+FROM orders AS o
+STRAIGHT_JOIN v_order_lines_dept AS v ON v.order_id = o.order_id
+WHERE o.order_hour_of_day >= 22
+GROUP BY v.department_id, v.department
+ORDER BY department_rank, v.department;
+
+-- ADVANCED 7: How does MySQL run the late-night query?
+-- In the plan, look for "Covering index range scan on o using idx_orders_hour".
+EXPLAIN FORMAT=TREE
+SELECT v.department, COUNT(*) AS product_lines
+FROM orders AS o
+STRAIGHT_JOIN v_order_lines_dept AS v ON v.order_id = o.order_id
+WHERE o.order_hour_of_day >= 22
+GROUP BY v.department_id, v.department;
