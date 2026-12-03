@@ -1,0 +1,1023 @@
+--------------
+-- MEMBER 3: PRODUCT POPULARITY AND REORDERING
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Techniques: JOINs, GROUP BY, CTEs, window functions (RANK, DENSE_RANK),
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- GROUP BY WITH ROLLUP, derived tables (subqueries in FROM).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- BASIC 1: Which products appear in the most observed order lines?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT p.product_id, p.product_name, COUNT(*) AS product_lines
+FROM order_products AS op
+JOIN products AS p ON p.product_id = op.product_id
+GROUP BY p.product_id, p.product_name
+ORDER BY product_lines DESC, p.product_id
+LIMIT 10
+--------------
+
++------------+------------------------+---------------+
+| product_id | product_name           | product_lines |
++------------+------------------------+---------------+
+|      24852 | Banana                 |        491291 |
+|      13176 | Bag of Organic Bananas |        394930 |
+|      21137 | Organic Strawberries   |        275577 |
+|      21903 | Organic Baby Spinach   |        251705 |
+|      47209 | Organic Hass Avocado   |        220877 |
+|      47766 | Organic Avocado        |        184224 |
+|      47626 | Large Lemon            |        160792 |
+|      16797 | Strawberries           |        149445 |
+|      26209 | Limes                  |        146660 |
+|      27845 | Organic Whole Milk     |        142813 |
++------------+------------------------+---------------+
+10 rows in set (1 min 29.033 sec)
+
+--------------
+-- BASIC 2: How many product lines are first-time purchases and reorders?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT reordered, COUNT(*) AS product_lines
+FROM order_products
+WHERE reordered IN (0, 1)
+GROUP BY reordered
+ORDER BY reordered
+--------------
+
++-----------+---------------+
+| reordered | product_lines |
++-----------+---------------+
+|         0 |      13863746 |
+|         1 |      19955360 |
++-----------+---------------+
+2 rows in set (11.636 sec)
+
+--------------
+-- ADVANCED 1: Which commonly purchased products have the highest reorder rate?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: CTE + HAVING + window function (RANK).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- The 100-line minimum is an illustrative threshold.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH product_stats AS (
+    SELECT product_id, COUNT(*) AS product_lines, SUM(reordered) AS reorder_lines
+    FROM order_products
+    WHERE reordered IN (0, 1)
+    GROUP BY product_id
+    HAVING COUNT(*) >= 100
+)
+SELECT p.product_id, p.product_name, s.product_lines, s.reorder_lines,
+       ROUND(100.0 * s.reorder_lines / s.product_lines, 2) AS reorder_pct,
+       RANK() OVER (ORDER BY s.reorder_lines / s.product_lines DESC) AS reorder_rate_rank
+FROM product_stats AS s
+JOIN products AS p ON p.product_id = s.product_id
+ORDER BY reorder_rate_rank, s.product_lines DESC, p.product_id
+LIMIT 20
+--------------
+
++------------+-------------------------------------------------------------+---------------+---------------+-------------+-------------------+
+| product_id | product_name                                                | product_lines | reorder_lines | reorder_pct | reorder_rate_rank |
++------------+-------------------------------------------------------------+---------------+---------------+-------------+-------------------+
+|      27740 | Chocolate Love Bar                                          |           102 |            94 |       92.16 |                 1 |
+|      35604 | Maca Buttercups                                             |           104 |            93 |       89.42 |                 2 |
+|      38251 | Benchbreak Chardonnay                                       |           111 |            99 |       89.19 |                 3 |
+|      10236 | Fragrance Free Clay with Natural Odor Eliminator Cat Litter |           131 |           114 |       87.02 |                 4 |
+|      20598 | Thousand Island Salad Snax                                  |           114 |            99 |       86.84 |                 5 |
+|      35496 | Real2 Alkalized Water 500 ml                                |           457 |           394 |       86.21 |                 6 |
+|       9292 | Half And Half Ultra Pasteurized                             |          2995 |          2580 |       86.14 |                 7 |
+|      45504 | Whole Organic Omega 3 Milk                                  |          9410 |          8091 |       85.98 |                 8 |
+|      17469 | Lo-Carb Energy Drink                                        |           484 |           416 |       85.95 |                 9 |
+|      43394 | Organic Lactose Free Whole Milk                             |          8742 |          7511 |       85.92 |                10 |
+|       5514 | Organic Homogenized Whole Milk                              |          4095 |          3514 |       85.81 |                11 |
+|      47231 | Ultra-Purified Water                                        |          1524 |          1306 |       85.70 |                12 |
+|      29447 | Milk, Organic, Vitamin D                                    |         20770 |         17753 |       85.47 |                13 |
+|      10031 | Homestyle Orange Juice                                      |           317 |           270 |       85.17 |                14 |
+|      38689 | Organic Reduced Fat Milk                                    |         36869 |         31394 |       85.15 |                15 |
+|      47765 | Alimentum Infant Formula                                    |           114 |            97 |       85.09 |                16 |
+|      34197 | Goat Milk                                                   |          5353 |          4551 |       85.02 |                17 |
+|      33673 | Raw Whole Milk                                              |           241 |           204 |       84.65 |                18 |
+|      45035 | Coffee Flavor Yogurt                                        |           117 |            99 |       84.62 |                19 |
+|      24852 | Banana                                                      |        491291 |        415166 |       84.51 |                20 |
++------------+-------------------------------------------------------------+---------------+---------------+-------------+-------------------+
+20 rows in set (4 min 30.995 sec)
+
+--------------
+-- ADVANCED 2: Rank the most purchased products within each aisle.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: chained CTEs + window function (DENSE_RANK with PARTITION BY).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH product_counts AS (
+    SELECT p.aisle_id, p.product_id, p.product_name, COUNT(*) AS product_lines
+    FROM order_products AS op
+    JOIN products AS p ON p.product_id = op.product_id
+    GROUP BY p.aisle_id, p.product_id, p.product_name
+), ranked AS (
+    SELECT aisle_id, product_id, product_name, product_lines,
+           DENSE_RANK() OVER (PARTITION BY aisle_id ORDER BY product_lines DESC) AS aisle_rank
+    FROM product_counts
+)
+SELECT a.aisle, r.product_name, r.product_lines, r.aisle_rank
+FROM ranked AS r
+JOIN aisles AS a ON a.aisle_id = r.aisle_id
+WHERE r.aisle_rank <= 3
+ORDER BY a.aisle, r.aisle_rank, r.product_name
+--------------
+
++-------------------------------+----------------------------------------------------------------------------------------------------+---------------+------------+
+| aisle                         | product_name                                                                                       | product_lines | aisle_rank |
++-------------------------------+----------------------------------------------------------------------------------------------------+---------------+------------+
+| air fresheners candles        | Original Scent Extra Strength Fabric Refresher Spray                                               |           617 |          1 |
+| air fresheners candles        | Air Effects Linen & Sky Scent Air Freshener Spray                                                  |           534 |          2 |
+| air fresheners candles        | Scented Soy Lavender Candle                                                                        |           530 |          3 |
+| asian foods                   | Organic Sea Salt Roasted Seaweed Snacks                                                            |         10690 |          1 |
+| asian foods                   | Sriracha Chili Sauce                                                                               |          4377 |          2 |
+| asian foods                   | Original Roasted Seaweed Snacks                                                                    |          4185 |          3 |
+| baby accessories              | Free & Clear Unscented Baby Wipes                                                                  |          6540 |          1 |
+| baby accessories              | Totz Toothbrush Extra Soft 18+ Months                                                              |           647 |          2 |
+| baby accessories              | Swaddlers Size 4 Giant Pack Diapers                                                                |           218 |          3 |
+| baby bath body care           | Unscented Pure Castile Soap                                                                        |           541 |          1 |
+| baby bath body care           | All-One Baby Unscented Pure-Castile Bar Soap                                                       |           368 |          2 |
+| baby bath body care           | Calming Shampoo & Bodywash                                                                         |           362 |          3 |
+| baby food formula             | Baby Food Stage 2 Blueberry Pear & Purple Carrot                                                   |          9103 |          1 |
+| baby food formula             | Spinach Peas & Pear Stage 2 Baby Food                                                              |          8303 |          2 |
+| baby food formula             | Gluten Free SpongeBob Spinach Littles                                                              |          7342 |          3 |
+| bakery desserts               | Muffins, Mini, Flax, Chocolate Brownie                                                             |          2845 |          1 |
+| bakery desserts               | Vegan Chocolate Chip Mini Muffins                                                                  |          1708 |          2 |
+| bakery desserts               | Cookie Tray                                                                                        |          1281 |          3 |
+| baking ingredients            | Light Brown Sugar                                                                                  |         13853 |          1 |
+| baking ingredients            | Organic Vanilla Extract                                                                            |          9777 |          2 |
+| baking ingredients            | Organic Unbleached All-Purpose Flour                                                               |          9583 |          3 |
+| baking supplies decor         | 100% Recycled Aluminum Foil                                                                        |          3409 |          1 |
+| baking supplies decor         | Non-Stick Parchment Paper                                                                          |          1721 |          2 |
+| baking supplies decor         | Heavy Duty Aluminum Foil                                                                           |          1604 |          3 |
+| beauty                        | Organic Cotton Balls                                                                               |          1144 |          1 |
+| beauty                        | Jumbo Cotton Balls                                                                                 |           578 |          2 |
+| beauty                        | Cotton Rounds                                                                                      |           529 |          3 |
+| beers coolers                 | Beer                                                                                               |          6068 |          1 |
+| beers coolers                 | India Pale Ale                                                                                     |          4402 |          2 |
+| beers coolers                 | Belgian White Wheat Ale                                                                            |          1329 |          3 |
+| body lotions soap             | Deep Moisture Body Wash                                                                            |          1584 |          1 |
+| body lotions soap             | White Beauty Bar                                                                                   |          1532 |          2 |
+| body lotions soap             | Classic Lavender & Chamomile Liquid Hand Soap                                                      |          1361 |          3 |
+| bread                         | 100% Whole Wheat Bread                                                                             |         63114 |          1 |
+| bread                         | Organic Bread with 21 Whole Grains                                                                 |         23944 |          2 |
+| bread                         | Ezekiel 4:9 Bread Organic Sprouted Whole Grain                                                     |         18487 |          3 |
+| breakfast bakery              | Original Nooks & Crannies English Muffins                                                          |         15642 |          1 |
+| breakfast bakery              | Organic Whole Grain Wheat English Muffins                                                          |         14109 |          2 |
+| breakfast bakery              | Plain Bagels                                                                                       |         10717 |          3 |
+| breakfast bars pastries       | Nutri Grain Bars Multi Pack                                                                        |          3700 |          1 |
+| breakfast bars pastries       | Cinnamon Brown Sugar Breakfast Biscuits                                                            |          3668 |          2 |
+| breakfast bars pastries       | Nutri-Grain Soft Baked Strawberry Cereal Breakfast Bars                                            |          2459 |          3 |
+| bulk dried fruits vegetables  | Dried Mango                                                                                        |         10596 |          1 |
+| bulk dried fruits vegetables  | Organic Black Mission Figs                                                                         |          2918 |          2 |
+| bulk dried fruits vegetables  | Apricots                                                                                           |          2697 |          3 |
+| bulk grains rice dried goods  | Organic Rolled Oats                                                                                |          6639 |          1 |
+| bulk grains rice dried goods  | Rolled Oats                                                                                        |          1418 |          2 |
+| bulk grains rice dried goods  | Organic Quick Rolled Oats                                                                          |          1392 |          3 |
+| buns rolls                    | Authentic French Brioche Hamburger Buns                                                            |         10759 |          1 |
+| buns rolls                    | Hot Dog Buns                                                                                       |          7085 |          2 |
+| buns rolls                    | Soft Pretzel Burger Buns                                                                           |          6756 |          3 |
+| butter                        | Unsalted Butter                                                                                    |         37102 |          1 |
+| butter                        | Pure Irish Butter                                                                                  |         35384 |          2 |
+| butter                        | Organic Unsalted Butter                                                                            |         22252 |          3 |
+| candy chocolate               | Almonds & Sea Salt in Dark Chocolate                                                               |         13366 |          1 |
+| candy chocolate               | Organic Dark Chocolate Peanut Butter Cups                                                          |         11672 |          2 |
+| candy chocolate               | Organic 85% Cacao Dark Chocolate Bar                                                               |          5693 |          3 |
+| canned fruit applesauce       | Organic AppleApple                                                                                 |         16780 |          1 |
+| canned fruit applesauce       | Apple Sauce                                                                                        |          6606 |          2 |
+| canned fruit applesauce       | Gogo Squeez Organic Apple Strawberry Applesauce on the Go                                          |          5680 |          3 |
+| canned jarred vegetables      | Organic Diced Tomatoes                                                                             |         22834 |          1 |
+| canned jarred vegetables      | Organic Tomato Paste                                                                               |         18336 |          2 |
+| canned jarred vegetables      | Diced Tomatoes                                                                                     |         14480 |          3 |
+| canned meals beans            | Organic Black Beans                                                                                |         39577 |          1 |
+| canned meals beans            | Organic Garbanzo Beans                                                                             |         31196 |          2 |
+| canned meals beans            | No Salt Added Black Beans                                                                          |         29174 |          3 |
+| canned meat seafood           | Wild Albacore Tuna No Salt Added                                                                   |          3755 |          1 |
+| canned meat seafood           | Solid White Albacore Tuna In Water                                                                 |          3345 |          2 |
+| canned meat seafood           | Chunk Light Tuna In Water                                                                          |          2990 |          3 |
+| cat food care                 | Grain Free Chicken Formula Cat Food                                                                |          1893 |          1 |
+| cat food care                 | Grain Free Turkey & Salmon Formula Cat Food                                                        |          1602 |          2 |
+| cat food care                 | Instant Action Cat Litter                                                                          |          1565 |          3 |
+| cereal                        | Honey Nut Cheerios                                                                                 |         27959 |          1 |
+| cereal                        | Raisin Bran Cereal                                                                                 |         16015 |          2 |
+| cereal                        | Cereal                                                                                             |         12774 |          3 |
+| chips pretzels                | Lightly Salted Baked Snap Pea Crisps                                                               |         25941 |          1 |
+| chips pretzels                | Sea Salt Pita Chips                                                                                |         17333 |          2 |
+| chips pretzels                | Pretzel Crisps Original Deli Style Pretzel Crackers                                                |         16584 |          3 |
+| cleaning products             | Lemongrass Citrus Scent Disinfecting Wipes                                                         |          4182 |          1 |
+| cleaning products             | Kitchen Scrubber Sponge                                                                            |          2714 |          2 |
+| cleaning products             | Disinfecting Wipes, Lemon                                                                          |          2700 |          3 |
+| cocoa drink mixes             | Cocoa Powder                                                                                       |          1536 |          1 |
+| cocoa drink mixes             | Milk Chocolate Hot Cocoa Mix                                                                       |          1076 |          2 |
+| cocoa drink mixes             | On the Go Natural Lemonade Drink Mix                                                               |           646 |          3 |
+| coffee                        | Cold Brew Coffee                                                                                   |          9243 |          1 |
+| coffee                        | New Orleans Iced Coffee                                                                            |          7192 |          2 |
+| coffee                        | Major Dickason's Blend Ground Coffee Dark Roast                                                    |          6186 |          3 |
+| cold flu allergy              | The Original Natural Herb Drops Cough Suppressant                                                  |          1298 |          1 |
+| cold flu allergy              | Oscillo Oscillococcinum Quick-Dissolving Pellets                                                   |           988 |          2 |
+| cold flu allergy              | Coldcalm Homeopathic Tablets                                                                       |           812 |          3 |
+| condiments                    | Organic Ketchup                                                                                    |         15914 |          1 |
+| condiments                    | Tomato Ketchup                                                                                     |         13664 |          2 |
+| condiments                    | Original Hot Sauce                                                                                 |         12543 |          3 |
+| cookies cakes                 | Chocolate Chip Cookies                                                                             |         14762 |          1 |
+| cookies cakes                 | Gluten Free Chocolate Chip Cookies                                                                 |          9659 |          2 |
+| cookies cakes                 | Fig Newmans Fruit Filled Cookies                                                                   |          5904 |          3 |
+| crackers                      | Crackers Cheddar Bunnies Snack Packs                                                               |         12752 |          1 |
+| crackers                      | Hint Of Sea Salt Almond Nut Thins                                                                  |         12439 |          2 |
+| crackers                      | Cheddar Bunnies Snack Crackers                                                                     |         10954 |          3 |
+| cream                         | Organic Half & Half                                                                                |         79006 |          1 |
+| cream                         | Half & Half                                                                                        |         71641 |          2 |
+| cream                         | Organic Heavy Whipping Cream                                                                       |         25530 |          3 |
+| deodorants                    | Men Dry Protection Cool Rush Antiperspirant & Deodorant                                            |           548 |          1 |
+| deodorants                    | Lavender Long Lasting Deodorant                                                                    |           515 |          2 |
+| deodorants                    | Unscented Long Lasting Stick Deodorant                                                             |           436 |          3 |
+| diapers wipes                 | Honest Face, Hand, & Baby Wipes                                                                    |          2985 |          1 |
+| diapers wipes                 | Baby Wipes Sensitive                                                                               |          1420 |          2 |
+| diapers wipes                 | Baby Wipes                                                                                         |          1335 |          3 |
+| digestion                     | Organic Lowfat Mango Kefir                                                                         |          1764 |          1 |
+| digestion                     | Straightshot Probiotic Oat Drink                                                                   |          1448 |          2 |
+| digestion                     | Organic Kids Berry Cherry Flavor Probiotic Chews                                                   |           977 |          3 |
+| dish detergents               | Natural Free & Clear Dish Liquid                                                                   |          9452 |          1 |
+| dish detergents               | Lemon Verbena Dish Soap                                                                            |          6721 |          2 |
+| dish detergents               | Dishwasher Gel Free & Clear                                                                        |          4391 |          3 |
+| dog food care                 | Small Dog Biscuits                                                                                 |           688 |          1 |
+| dog food care                 | Snack Sticks Chicken & Rice Recipe Dog Treats                                                      |           686 |          2 |
+| dog food care                 | Organix Chicken & Brown Rice Recipe                                                                |           675 |          3 |
+| doughs gelatins bake mixes    | Cinnamon Rolls with Icing                                                                          |         12561 |          1 |
+| doughs gelatins bake mixes    | Crescent Rolls                                                                                     |          8479 |          2 |
+| doughs gelatins bake mixes    | Flaky Biscuits                                                                                     |          7220 |          3 |
+| dry pasta                     | Spaghetti                                                                                          |         16453 |          1 |
+| dry pasta                     | Penne Rigate                                                                                       |          9517 |          2 |
+| dry pasta                     | Spaghetti No 12                                                                                    |          8452 |          3 |
+| eggs                          | Large Alfresco Eggs                                                                                |         42274 |          1 |
+| eggs                          | Organic Grade A Free Range Large Brown Eggs                                                        |         41812 |          2 |
+| eggs                          | Organic Large Brown Grade AA Cage Free Eggs                                                        |         33242 |          3 |
+| energy granola bars           | Kids Organic Chocolate Chip ZBars                                                                  |         12249 |          1 |
+| energy granola bars           | Gluten Free Dark Chocolate Chunk Chewy with a Crunch Granola Bars                                  |         11062 |          2 |
+| energy granola bars           | Crunchy Oats 'n Honey Granola Bars                                                                 |          9082 |          3 |
+| energy sports drinks          | Energy Drink                                                                                       |          6695 |          1 |
+| energy sports drinks          | Vitamin Water Zero Squeezed Lemonade                                                               |          5892 |          2 |
+| energy sports drinks          | Fruit Punch Sports Drink                                                                           |          5494 |          3 |
+| eye ear care                  | Cotton Swabs                                                                                       |          4455 |          1 |
+| eye ear care                  | Triple Action Cleaning and Disinfecting Solution Twin Pack                                         |           241 |          2 |
+| eye ear care                  | Multi-Purpose Contact Lens Solution                                                                |           219 |          3 |
+| facial care                   | Makeup Remover Cleansing Towelettes                                                                |          1286 |          1 |
+| facial care                   | Sensitive Skin Experts Cleansing Facial Wipes                                                      |           786 |          2 |
+| facial care                   | Makeup Remover Cleansing Towelettes Refill                                                         |           749 |          3 |
+| feminine care                 | Curved Panty Liners                                                                                |           558 |          1 |
+| feminine care                 | Organic Regular Cotton Tampons No Applicator                                                       |           472 |          2 |
+| feminine care                 | Organic Cotton Ultra Pads Regular                                                                  |           459 |          3 |
+| first aid                     | Hydrogen Peroxide                                                                                  |          1104 |          1 |
+| first aid                     | Neosporin 24 Hour Infection Protection First Aid Antibiotic Ointment                               |           419 |          2 |
+| first aid                     | Assorted Sheer Strip Bandages                                                                      |           324 |          3 |
+| food storage                  | Aluminum Foil                                                                                      |         11181 |          1 |
+| food storage                  | Gallon Freezer Bags                                                                                |          5617 |          2 |
+| food storage                  | Variety Pack                                                                                       |          4089 |          3 |
+| fresh dips tapenades          | Original Hummus                                                                                    |         74172 |          1 |
+| fresh dips tapenades          | Guacamole                                                                                          |         18614 |          2 |
+| fresh dips tapenades          | Roasted Red Pepper Hummus                                                                          |         17829 |          3 |
+| fresh fruits                  | Banana                                                                                             |        491291 |          1 |
+| fresh fruits                  | Bag of Organic Bananas                                                                             |        394930 |          2 |
+| fresh fruits                  | Organic Strawberries                                                                               |        275577 |          3 |
+| fresh herbs                   | Organic Cilantro                                                                                   |         73050 |          1 |
+| fresh herbs                   | Organic Italian Parsley Bunch                                                                      |         63021 |          2 |
+| fresh herbs                   | Bunched Cilantro                                                                                   |         47450 |          3 |
+| fresh pasta                   | Freshly Made. Filled with Creamy Ricotta, Aged Parmesan and Romano Cheeses Three Cheese Tortellini |          3092 |          1 |
+| fresh pasta                   | Ravioli, Spinach & Cheese                                                                          |          2759 |          2 |
+| fresh pasta                   | Cheese Ravioli                                                                                     |          1885 |          3 |
+| fresh vegetables              | Organic Yellow Onion                                                                               |        117716 |          1 |
+| fresh vegetables              | Organic Garlic                                                                                     |        113936 |          2 |
+| fresh vegetables              | Organic Zucchini                                                                                   |        109412 |          3 |
+| frozen appetizers sides       | Naturals Chicken Nuggets                                                                           |         10915 |          1 |
+| frozen appetizers sides       | Air Chilled Breaded Chicken Breast Nuggets                                                         |          8878 |          2 |
+| frozen appetizers sides       | Cheese Pizza Snacks                                                                                |          8851 |          3 |
+| frozen breads doughs          | Gluten Free Whole Grain Bread                                                                      |         14207 |          1 |
+| frozen breads doughs          | Pizza Dough                                                                                        |          2945 |          2 |
+| frozen breads doughs          | Gluten Free Original Baguettes                                                                     |          1440 |          3 |
+| frozen breakfast              | Chicken & Maple Breakfast Sausage                                                                  |         19172 |          1 |
+| frozen breakfast              | Organic Multigrain Waffles                                                                         |         11125 |          2 |
+| frozen breakfast              | Eggo Homestyle Waffles                                                                             |          9350 |          3 |
+| frozen dessert                | Dark Chocolate Covered Banana                                                                      |          4243 |          1 |
+| frozen dessert                | Original Whipped Topping                                                                           |          2507 |          2 |
+| frozen dessert                | Pastry Kitchens Classic Puff Pastry                                                                |          1902 |          3 |
+| frozen juice                  | Orange Juice with Calcium                                                                          |           697 |          1 |
+| frozen juice                  | Smoothies, Strawberries Wild                                                                       |           499 |          2 |
+| frozen juice                  | Real Pure Acai                                                                                     |           320 |          3 |
+| frozen meals                  | Macaroni & Cheese                                                                                  |         18132 |          1 |
+| frozen meals                  | Organic Brown Rice                                                                                 |         14848 |          2 |
+| frozen meals                  | Pesto Tortellini Bowls                                                                             |          8785 |          3 |
+| frozen meat seafood           | Organic Chicken Strips                                                                             |         11561 |          1 |
+| frozen meat seafood           | Gluten-Free Chicken Nuggets                                                                        |          5577 |          2 |
+| frozen meat seafood           | Natural Chicken & Maple Breakfast Sausage Patty                                                    |          5428 |          3 |
+| frozen pizza                  | Organic Cheese Frozen Pizza                                                                        |         14851 |          1 |
+| frozen pizza                  | Thin Crust Pepperoni Pizza                                                                         |         10859 |          2 |
+| frozen pizza                  | Cheese Pizza                                                                                       |          7315 |          3 |
+| frozen produce                | Blueberries                                                                                        |         58269 |          1 |
+| frozen produce                | Organic Broccoli Florets                                                                           |         34248 |          2 |
+| frozen produce                | Organic Whole Strawberries                                                                         |         32658 |          3 |
+| frozen vegan vegetarian       | Seven Grain Crispy Tenders                                                                         |          7423 |          1 |
+| frozen vegan vegetarian       | California Veggie Burgers - 4 CT                                                                   |          4855 |          2 |
+| frozen vegan vegetarian       | Chik'n Nuggets                                                                                     |          4132 |          3 |
+| fruit vegetable snacks        | Original Veggie Straws                                                                             |         17534 |          1 |
+| fruit vegetable snacks        | Organic Bunny Fruit Snacks Berry Patch                                                             |         13847 |          2 |
+| fruit vegetable snacks        | Organic Summer Strawberry Bunny Fruit Snacks                                                       |         13043 |          3 |
+| grains rice dried goods       | Organic Long Grain White Rice                                                                      |          8957 |          1 |
+| grains rice dried goods       | Original Rice Pilaf Mix                                                                            |          8726 |          2 |
+| grains rice dried goods       | Organic Short Grain Brown Rice                                                                     |          8452 |          3 |
+| granola                       | Ancient Grain Original Granola                                                                     |          6760 |          1 |
+| granola                       | Vanilla Blueberry Clusters With Flax Seeds Granola                                                 |          6361 |          2 |
+| granola                       | Flax Plus Organic Pumpkin Flax Granola                                                             |          5812 |          3 |
+| hair care                     | Moroccan Argan Oil + Argan Stem Cell Triple Moisture Conditioner                                   |           930 |          1 |
+| hair care                     | Hair Shampoos                                                                                      |           717 |          2 |
+| hair care                     | Shampoo, Body Wash, Bubble Bath Coconut+Lemon                                                      |           643 |          3 |
+| honeys syrups nectars         | Organic Mountain Forest Amber Honey                                                                |          7625 |          1 |
+| honeys syrups nectars         | Original Syrup                                                                                     |          4173 |          2 |
+| honeys syrups nectars         | Organic Light Agave Nectar                                                                         |          3994 |          3 |
+| hot cereal pancake mixes      | Organic Old Fashioned Rolled Oats                                                                  |         20887 |          1 |
+| hot cereal pancake mixes      | Organic Quick Oats                                                                                 |         10250 |          2 |
+| hot cereal pancake mixes      | Original Instant Oatmeal                                                                           |          6361 |          3 |
+| hot dogs bacon sausage        | Uncured Hickory Smoked Sunday Bacon                                                                |         21610 |          1 |
+| hot dogs bacon sausage        | Organic Beef Hot Dogs                                                                              |         17360 |          2 |
+| hot dogs bacon sausage        | Organic Turkey Bacon                                                                               |         15905 |          3 |
+| ice cream ice                 | Chocolate Ice Cream                                                                                |         13908 |          1 |
+| ice cream ice                 | Vanilla Ice Cream                                                                                  |         12560 |          2 |
+| ice cream ice                 | Chocolate Chip Cookie Dough Ice Cream                                                              |          8555 |          3 |
+| ice cream toppings            | Genuine Chocolate Flavor Syrup                                                                     |          2252 |          1 |
+| ice cream toppings            | Organic Chocolate Flavored Syrup                                                                   |           976 |          2 |
+| ice cream toppings            | Organic Ice Cream Cones                                                                            |           917 |          3 |
+| indian foods                  | Tikka Masala Mild Indian Simmer Sauce                                                              |          1903 |          1 |
+| indian foods                  | Tikka Masala Simmer Sauce                                                                          |          1331 |          2 |
+| indian foods                  | Channa Masala Indian Cuisine                                                                       |           948 |          3 |
+| instant foods                 | Organic Macaroni Shells & Real Aged Cheddar                                                        |         11316 |          1 |
+| instant foods                 | Macaroni Shells & White Cheddar Cheese                                                             |          8648 |          2 |
+| instant foods                 | Bunny Pasta with Yummy Cheese Macaroni & Cheese                                                    |          8435 |          3 |
+| juice nectars                 | Pure Coconut Water                                                                                 |         18912 |          1 |
+| juice nectars                 | Natural Premium Coconut Water                                                                      |         12360 |          2 |
+| juice nectars                 | Organic Apple Juice                                                                                |         12128 |          3 |
+| kitchen supplies              | Primordial Himalayan Sea Salt                                                                      |           987 |          1 |
+| kitchen supplies              | Wax Paper                                                                                          |           857 |          2 |
+| kitchen supplies              | Half Steam Pan                                                                                     |           713 |          3 |
+| kosher foods                  | Lightly Breaded Fish Sticks                                                                        |          1432 |          1 |
+| kosher foods                  | Gluten Free Matzo-Style Squares                                                                    |           947 |          2 |
+| kosher foods                  | Bamba Peanut Snack                                                                                 |           649 |          3 |
+| latino foods                  | Taco Seasoning                                                                                     |          9397 |          1 |
+| latino foods                  | New Mexico Taco Skillet Sauce For Chicken                                                          |          4904 |          2 |
+| latino foods                  | Organic Spicy Taco Seasoning                                                                       |          3745 |          3 |
+| laundry                       | Free & Clear Natural Laundry Detergent For Sensitive Skin                                          |          5108 |          1 |
+| laundry                       | Natural Liquid Laundry Detergent - Blue Eucalyptus and Lavender                                    |          4410 |          2 |
+| laundry                       | Natural Laundry Detergent, Free & Clear 33                                                         |          2480 |          3 |
+| lunch meat                    | Uncured Genoa Salami                                                                               |         43261 |          1 |
+| lunch meat                    | Organic Roasted Turkey Breast                                                                      |         29507 |          2 |
+| lunch meat                    | Oven Roasted Turkey Breast                                                                         |         20966 |          3 |
+| marinades meat preparation    | Panko Bread Crumbs                                                                                 |          9372 |          1 |
+| marinades meat preparation    | Veri Veri Teriyaki Marinade & Sauce                                                                |          3173 |          2 |
+| marinades meat preparation    | Original Barbecue Sauce                                                                            |          2879 |          3 |
+| meat counter                  | 85% Lean Ground Beef                                                                               |         12765 |          1 |
+| meat counter                  | 93% Ground Beef                                                                                    |          7885 |          2 |
+| meat counter                  | 90% Lean Ground Beef                                                                               |          7076 |          3 |
+| milk                          | Organic Whole Milk                                                                                 |        142813 |          1 |
+| milk                          | Organic Reduced Fat 2% Milk                                                                        |         49374 |          2 |
+| milk                          | 2% Reduced Fat Milk                                                                                |         38631 |          3 |
+| mint gum                      | Wint-O-Green                                                                                       |          1620 |          1 |
+| mint gum                      | Spearmint Sugar-Free Gum                                                                           |          1498 |          2 |
+| mint gum                      | Wrigley's Orbit Wintermint Sugar Free Gum- 3 PK                                                    |          1281 |          3 |
+| missing                       | Organic Riced Cauliflower                                                                          |          9189 |          1 |
+| missing                       | Peanut Butter Ice Cream Cup                                                                        |          2194 |          2 |
+| missing                       | Organic Celery Bunch                                                                               |          1845 |          3 |
+| more household                | Snack Bags                                                                                         |          2273 |          1 |
+| more household                | Tulips 10 Stem                                                                                     |          1448 |          2 |
+| more household                | Coppertop AA Batteries                                                                             |          1020 |          3 |
+| muscles joints pain relief    | Premium Epsom Salt                                                                                 |          4377 |          1 |
+| muscles joints pain relief    | Epsom Salt                                                                                         |          1906 |          2 |
+| muscles joints pain relief    | Ibuprofen Liquid Gels                                                                              |           893 |          3 |
+| nuts seeds dried fruit        | Organic Whole Cashews                                                                              |         13292 |          1 |
+| nuts seeds dried fruit        | Organic Thompson Seedless Raisins                                                                  |         12943 |          2 |
+| nuts seeds dried fruit        | Whole Almonds                                                                                      |         12922 |          3 |
+| oils vinegars                 | Extra Virgin Olive Oil                                                                             |         52323 |          1 |
+| oils vinegars                 | Organic Extra Virgin Olive Oil                                                                     |         13836 |          2 |
+| oils vinegars                 | Italian Extra Virgin Olive Oil                                                                     |         12897 |          3 |
+| oral hygiene                  | Fluoride-Free Antiplaque & Whitening Peppermint Toothpaste                                         |          3602 |          1 |
+| oral hygiene                  | Natural Anticavity Silly Strawberry Fluoride Toothpaste for Children                               |          2502 |          2 |
+| oral hygiene                  | Peppermint                                                                                         |          2010 |          3 |
+| other                         | Roasted Almond Butter                                                                              |          4150 |          1 |
+| other                         | Light CocoWhip! Coconut Whipped Topping                                                            |          1622 |          2 |
+| other                         | 93/7 Ground Beef                                                                                   |          1358 |          3 |
+| other creams cheeses          | Whipped Cream Cheese                                                                               |         32270 |          1 |
+| other creams cheeses          | Organic Sour Cream                                                                                 |         27738 |          2 |
+| other creams cheeses          | Sour Cream                                                                                         |         22562 |          3 |
+| packaged cheese               | Organic Whole String Cheese                                                                        |         61669 |          1 |
+| packaged cheese               | Grated Parmesan                                                                                    |         46932 |          2 |
+| packaged cheese               | Shredded Parmesan                                                                                  |         37689 |          3 |
+| packaged meat                 | Organic Chicken Thighs                                                                             |          8204 |          1 |
+| packaged meat                 | Ground Buffalo                                                                                     |          5922 |          2 |
+| packaged meat                 | Organic 90% Ground Beef                                                                            |          3478 |          3 |
+| packaged poultry              | Boneless Skinless Chicken Breasts                                                                  |         52369 |          1 |
+| packaged poultry              | Grilled Chicken Breast Strips                                                                      |          7037 |          2 |
+| packaged poultry              | Boneless Skinless Chicken Breast Fillets                                                           |          6919 |          3 |
+| packaged produce              | Raspberries                                                                                        |         60919 |          1 |
+| packaged produce              | Hass Avocados                                                                                      |         52497 |          2 |
+| packaged produce              | Clementines                                                                                        |         32194 |          3 |
+| packaged seafood              | Smoked Salmon                                                                                      |          4201 |          1 |
+| packaged seafood              | Wild Sockeye Salmon                                                                                |          2608 |          2 |
+| packaged seafood              | Traditional Scottish Style Smoked Salmon                                                           |          2290 |          3 |
+| packaged vegetables fruits    | Organic Baby Spinach                                                                               |        251705 |          1 |
+| packaged vegetables fruits    | Organic Raspberries                                                                                |        142603 |          2 |
+| packaged vegetables fruits    | Organic Blueberries                                                                                |        105026 |          3 |
+| paper goods                   | 100% Recycled Paper Towels                                                                         |         29047 |          1 |
+| paper goods                   | Sustainably Soft Bath Tissue                                                                       |         19052 |          2 |
+| paper goods                   | 100% Recycled Bathroom Tissue                                                                      |          7546 |          3 |
+| pasta sauce                   | Marinara Sauce                                                                                     |         20752 |          1 |
+| pasta sauce                   | Organic Tomato Basil Pasta Sauce                                                                   |         17596 |          2 |
+| pasta sauce                   | Basil Pesto                                                                                        |         16337 |          3 |
+| pickled goods olives          | Sliced Black Olives                                                                                |         11225 |          1 |
+| pickled goods olives          | Organic Kosher Dill Pickles                                                                        |          4590 |          2 |
+| pickled goods olives          | Olives, Organic, Kalamata, Pitted                                                                  |          4158 |          3 |
+| plates bowls cups flatware    | 9 Inch Plates                                                                                      |          3213 |          1 |
+| plates bowls cups flatware    | Plastic Spoons                                                                                     |          1898 |          2 |
+| plates bowls cups flatware    | Plastic Cup Squared Base - 30 CT                                                                   |          1857 |          3 |
+| popcorn jerky                 | Baked Aged White Cheddar Rice and Corn Puffs                                                       |         14237 |          1 |
+| popcorn jerky                 | 100 Calorie Per Bag Popcorn                                                                        |         13374 |          2 |
+| popcorn jerky                 | Boomchickapop Sea Salt Popcorn                                                                     |         10435 |          3 |
+| poultry counter               | Ground Turkey Breast                                                                               |         27679 |          1 |
+| poultry counter               | Boneless Skinless Chicken Breast                                                                   |         23533 |          2 |
+| poultry counter               | Air Chilled Organic Boneless Skinless Chicken Breasts                                              |         17462 |          3 |
+| prepared meals                | Original Rotisserie Chicken                                                                        |          7667 |          1 |
+| prepared meals                | Grilled Chicken Breast                                                                             |          6875 |          2 |
+| prepared meals                | Avocado Roll                                                                                       |          6067 |          3 |
+| prepared soups salads         | Tuna Salad                                                                                         |          6252 |          1 |
+| prepared soups salads         | Classic Chicken Salad                                                                              |          5229 |          2 |
+| prepared soups salads         | Chicken Noodle Soup                                                                                |          4361 |          3 |
+| preserved dips spreads        | Organic Medium Salsa                                                                               |         15401 |          1 |
+| preserved dips spreads        | Mild Salsa                                                                                         |         15185 |          2 |
+| preserved dips spreads        | Cucumber & Garlic Tzatziki                                                                         |          7498 |          3 |
+| protein meal replacements     | Vanilla Whey Protein Powder                                                                        |          2447 |          1 |
+| protein meal replacements     | Vegan Smooth Chocolate Nutritional Shake                                                           |          1370 |          2 |
+| protein meal replacements     | Vanilla Almond Builder's Protein Bar                                                               |          1155 |          3 |
+| red wines                     | Cabernet Sauvignon                                                                                 |          6352 |          1 |
+| red wines                     | Pinot Noir                                                                                         |          4116 |          2 |
+| red wines                     | Malbec                                                                                             |          2542 |          3 |
+| refrigerated                  | 100% Raw Coconut Water                                                                             |         39271 |          1 |
+| refrigerated                  | Original Orange Juice                                                                              |         25972 |          2 |
+| refrigerated                  | Organic Raw Kombucha Gingerade                                                                     |         21562 |          3 |
+| refrigerated pudding desserts | Organic Chocolate Almondmilk Pudding                                                               |          3642 |          1 |
+| refrigerated pudding desserts | Original Recipe Rice Pudding                                                                       |          3463 |          2 |
+| refrigerated pudding desserts | Orignial Recipe Chocolate Pudding                                                                  |          2844 |          3 |
+| salad dressing toppings       | Ranch Dressing                                                                                     |          7081 |          1 |
+| salad dressing toppings       | Organic Ranch Dressing                                                                             |          2477 |          2 |
+| salad dressing toppings       | Real French Vinaigrette Dressing                                                                   |          2430 |          3 |
+| seafood counter               | Tilapia Filet                                                                                      |         15250 |          1 |
+| seafood counter               | Coho Salmon                                                                                        |          3190 |          2 |
+| seafood counter               | Wild Caught Frozen Sockeye Salmon Fillet                                                           |          2988 |          3 |
+| shave needs                   | SkinTherapy Moisturizing Shave Gel                                                                 |           419 |          1 |
+| shave needs                   | Soleil Twilight Triple Blade Disposable Razor for Women                                            |           400 |          2 |
+| shave needs                   | Shaving Cream, Soothing Aloe                                                                       |           366 |          3 |
+| skin care                     | Sensitive Facial Cleansing Towelettes                                                              |           778 |          1 |
+| skin care                     | Alcohol-Free Witch Hazel Rose Petal Toner                                                          |           577 |          2 |
+| skin care                     | Lavender Hand Sanitizer                                                                            |           366 |          3 |
+| soap                          | Lavender Hand Soap                                                                                 |          6199 |          1 |
+| soap                          | Lemon Verbena Hand Soap                                                                            |          5142 |          2 |
+| soap                          | Clean Day Basil Hand Soap                                                                          |          2628 |          3 |
+| soft drinks                   | Soda                                                                                               |         37298 |          1 |
+| soft drinks                   | Fridge Pack Cola                                                                                   |         18914 |          2 |
+| soft drinks                   | Ginger Ale                                                                                         |         13170 |          3 |
+| soup broth bouillon           | Organic Low Sodium Chicken Broth                                                                   |         18252 |          1 |
+| soup broth bouillon           | Organic Free Range Chicken Broth                                                                   |         13376 |          2 |
+| soup broth bouillon           | Organic Vegetable Broth                                                                            |         12126 |          3 |
+| soy lactosefree               | Organic Unsweetened Almond Milk                                                                    |         60071 |          1 |
+| soy lactosefree               | Unsweetened Almondmilk                                                                             |         51738 |          2 |
+| soy lactosefree               | Unsweetened Original Almond Breeze Almond Milk                                                     |         36048 |          3 |
+| specialty cheeses             | Fresh Mozzarella Ball                                                                              |         10551 |          1 |
+| specialty cheeses             | Fresh Mozzarella Snacking Cheese                                                                   |          3935 |          2 |
+| specialty cheeses             | Petit Suisse Fruit                                                                                 |          3756 |          3 |
+| specialty wines champagnes    | Prosecco Sparkling Wine                                                                            |          1850 |          1 |
+| specialty wines champagnes    | Prosecco                                                                                           |           964 |          2 |
+| specialty wines champagnes    | Brut Sparkling Wine                                                                                |           818 |          3 |
+| spices seasonings             | Garlic Powder                                                                                      |          6569 |          1 |
+| spices seasonings             | Oregano                                                                                            |          5696 |          2 |
+| spices seasonings             | Sea Salt Fine Crystals                                                                             |          4794 |          3 |
+| spirits                       | Vodka                                                                                              |          5666 |          1 |
+| spirits                       | 80 Vodka Holiday Edition                                                                           |          1454 |          2 |
+| spirits                       | Handmade Vodka From Austin, Texas                                                                  |          1265 |          3 |
+| spreads                       | Creamy Almond Butter                                                                               |         22340 |          1 |
+| spreads                       | Creamy Peanut Butter                                                                               |         21024 |          2 |
+| spreads                       | Organic Creamy Peanut Butter                                                                       |         18800 |          3 |
+| tea                           | Premium Unsweetened Iced Tea                                                                       |          6458 |          1 |
+| tea                           | Pink Lady Apple Kombucha                                                                           |          5186 |          2 |
+| tea                           | Zen Tea                                                                                            |          4984 |          3 |
+| tofu meat alternatives        | Organic Extra Firm Tofu                                                                            |         30310 |          1 |
+| tofu meat alternatives        | Firm Tofu                                                                                          |         11043 |          2 |
+| tofu meat alternatives        | Organic SprouTofu Extra Firm Tofu                                                                  |          4274 |          3 |
+| tortillas flat bread          | Corn Tortillas                                                                                     |         15514 |          1 |
+| tortillas flat bread          | Sonoma Traditional Flour Tortillas 10 Count                                                        |          8164 |          2 |
+| tortillas flat bread          | Super Soft Taco Flour Tortillas                                                                    |          7534 |          3 |
+| trail mix snack mix           | Trail Mix                                                                                          |         12601 |          1 |
+| trail mix snack mix           | Organic Cheddar Snack Mix                                                                          |          4961 |          2 |
+| trail mix snack mix           | Organic Snack Mix Bunnies Snack Mix, Organic                                                       |          3815 |          3 |
+| trash bags liners             | Tall Kitchen Drawstring Bags                                                                       |          4684 |          1 |
+| trash bags liners             | Small Compostable Waste Bag                                                                        |          2491 |          2 |
+| trash bags liners             | Tall Kitchen Bag With Febreze Odor Shield                                                          |          1818 |          3 |
+| vitamins supplements          | Vitamin C Super Orange Dietary Supplement                                                          |          3118 |          1 |
+| vitamins supplements          | Organic Ground Flaxseed                                                                            |          2640 |          2 |
+| vitamins supplements          | Tangerine 1,000 mg Vitamin C Dietary Supplement                                                    |           910 |          3 |
+| water seltzer sparkling water | Sparkling Water Grapefruit                                                                         |         79245 |          1 |
+| water seltzer sparkling water | Spring Water                                                                                       |         58312 |          2 |
+| water seltzer sparkling water | Lime Sparkling Water                                                                               |         48512 |          3 |
+| white wines                   | Sauvignon Blanc                                                                                    |          8541 |          1 |
+| white wines                   | Chardonnay                                                                                         |          6346 |          2 |
+| white wines                   | Pinot Grigio                                                                                       |          3351 |          3 |
+| yogurt                        | Total 2% with Strawberry Lowfat Greek Strained Yogurt                                              |         30866 |          1 |
+| yogurt                        | Total 0% Nonfat Greek Yogurt                                                                       |         27871 |          2 |
+| yogurt                        | Total Greek Strained Yogurt                                                                        |         27394 |          3 |
++-------------------------------+----------------------------------------------------------------------------------------------------+---------------+------------+
+402 rows in set (1 min 30.176 sec)
+
+--------------
+-- ADVANCED 3: How much does each aisle contribute to its department and to all
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- product lines, with department subtotals and a grand total?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: GROUP BY ... WITH ROLLUP over the 3NF hierarchy
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- (products -> aisles -> departments). ROLLUP adds one subtotal row per
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- department (aisle = NULL) and one grand-total row (department = NULL).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- The derived table first reduces 33.8 million lines to 134 aisle rows.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT CASE WHEN d.department IS NULL THEN '== ALL DEPARTMENTS ==' ELSE d.department END AS department,
+       CASE WHEN d.department IS NULL THEN ''
+            WHEN a.aisle IS NULL THEN '-- department total --'
+            ELSE a.aisle END AS aisle,
+       SUM(s.product_lines) AS product_lines,
+       ROUND(100.0 * SUM(s.product_lines) / (SELECT COUNT(*) FROM order_products), 2) AS pct_of_all_lines,
+       ROUND(100.0 * SUM(s.reorder_lines) / SUM(s.product_lines), 2) AS reorder_pct
+FROM (SELECT p.aisle_id, COUNT(*) AS product_lines, SUM(op.reordered) AS reorder_lines
+      FROM order_products AS op
+      JOIN products AS p ON p.product_id = op.product_id
+      GROUP BY p.aisle_id) AS s
+JOIN aisles AS a ON a.aisle_id = s.aisle_id
+JOIN departments AS d ON d.department_id = a.department_id
+GROUP BY d.department, a.aisle WITH ROLLUP
+--------------
+
++-----------------------+-------------------------------+---------------+------------------+-------------+
+| department            | aisle                         | product_lines | pct_of_all_lines | reorder_pct |
++-----------------------+-------------------------------+---------------+------------------+-------------+
+| alcohol               | beers coolers                 |         50496 |             0.15 |       56.69 |
+| alcohol               | red wines                     |         36424 |             0.11 |       55.00 |
+| alcohol               | specialty wines champagnes    |         11659 |             0.03 |       48.73 |
+| alcohol               | spirits                       |         29069 |             0.09 |       57.28 |
+| alcohol               | white wines                   |         31646 |             0.09 |       63.19 |
+| alcohol               | -- department total --        |        159294 |             0.47 |       57.12 |
+| babies                | baby accessories              |          8466 |             0.03 |       55.15 |
+| babies                | baby bath body care           |          8909 |             0.03 |       29.48 |
+| babies                | baby food formula             |        395654 |             1.17 |       58.90 |
+| babies                | diapers wipes                 |         25714 |             0.08 |       51.01 |
+| babies                | -- department total --        |        438743 |             1.30 |       57.77 |
+| bakery                | bakery desserts               |         36372 |             0.11 |       49.94 |
+| bakery                | bread                         |        608469 |             1.80 |       67.06 |
+| bakery                | breakfast bakery              |        260621 |             0.77 |       65.13 |
+| bakery                | buns rolls                    |        118069 |             0.35 |       53.14 |
+| bakery                | tortillas flat bread          |        201650 |             0.60 |       55.16 |
+| bakery                | -- department total --        |       1225181 |             3.62 |       62.84 |
+| beverages             | cocoa drink mixes             |         22276 |             0.07 |       40.70 |
+| beverages             | coffee                        |        215467 |             0.64 |       61.95 |
+| beverages             | energy sports drinks          |        108357 |             0.32 |       64.95 |
+| beverages             | juice nectars                 |        348283 |             1.03 |       59.25 |
+| beverages             | refrigerated                  |        599109 |             1.77 |       66.30 |
+| beverages             | soft drinks                   |        373816 |             1.11 |       63.93 |
+| beverages             | tea                           |        258717 |             0.77 |       52.76 |
+| beverages             | water seltzer sparkling water |        878150 |             2.60 |       72.99 |
+| beverages             | -- department total --        |       2804175 |             8.29 |       65.37 |
+| breakfast             | breakfast bars pastries       |         75004 |             0.22 |       58.67 |
+| breakfast             | cereal                        |        393787 |             1.16 |       57.22 |
+| breakfast             | granola                       |        105762 |             0.31 |       59.87 |
+| breakfast             | hot cereal pancake mixes      |        164516 |             0.49 |       49.97 |
+| breakfast             | -- department total --        |        739069 |             2.19 |       56.14 |
+| bulk                  | bulk dried fruits vegetables  |         18093 |             0.05 |       61.98 |
+| bulk                  | bulk grains rice dried goods  |         17839 |             0.05 |       53.38 |
+| bulk                  | -- department total --        |         35932 |             0.11 |       57.71 |
+| canned goods          | canned fruit applesauce       |         91193 |             0.27 |       56.30 |
+| canned goods          | canned jarred vegetables      |        309716 |             0.92 |       42.25 |
+| canned goods          | canned meals beans            |        282088 |             0.83 |       50.60 |
+| canned goods          | canned meat seafood           |         70287 |             0.21 |       47.89 |
+| canned goods          | soup broth bouillon           |        361573 |             1.07 |       42.24 |
+| canned goods          | -- department total --        |       1114857 |             3.30 |       45.86 |
+| dairy eggs            | butter                        |        264892 |             0.78 |       57.71 |
+| dairy eggs            | cream                         |        330358 |             0.98 |       68.52 |
+| dairy eggs            | eggs                          |        472009 |             1.40 |       70.64 |
+| dairy eggs            | milk                          |        923659 |             2.73 |       78.18 |
+| dairy eggs            | other creams cheeses          |        320827 |             0.95 |       56.59 |
+| dairy eggs            | packaged cheese               |       1021462 |             3.02 |       58.57 |
+| dairy eggs            | refrigerated pudding desserts |         39420 |             0.12 |       55.36 |
+| dairy eggs            | soy lactosefree               |        664493 |             1.96 |       69.24 |
+| dairy eggs            | specialty cheeses             |         86364 |             0.26 |       48.98 |
+| dairy eggs            | yogurt                        |       1507583 |             4.46 |       68.65 |
+| dairy eggs            | -- department total --        |       5631067 |            16.65 |       67.02 |
+| deli                  | fresh dips tapenades          |        370827 |             1.10 |       60.83 |
+| deli                  | lunch meat                    |        412087 |             1.22 |       60.66 |
+| deli                  | prepared meals                |        103165 |             0.31 |       62.03 |
+| deli                  | prepared soups salads         |         74864 |             0.22 |       59.66 |
+| deli                  | tofu meat alternatives        |        134597 |             0.40 |       60.95 |
+| deli                  | -- department total --        |       1095540 |             3.24 |       60.81 |
+| dry goods pasta       | dry pasta                     |        277935 |             0.82 |       45.44 |
+| dry goods pasta       | fresh pasta                   |         38355 |             0.11 |       50.57 |
+| dry goods pasta       | grains rice dried goods       |        150323 |             0.44 |       39.90 |
+| dry goods pasta       | instant foods                 |        210604 |             0.62 |       49.02 |
+| dry goods pasta       | pasta sauce                   |        228123 |             0.67 |       48.03 |
+| dry goods pasta       | -- department total --        |        905340 |             2.68 |       46.22 |
+| frozen                | frozen appetizers sides       |        203452 |             0.60 |       52.65 |
+| frozen                | frozen breads doughs          |         41740 |             0.12 |       54.01 |
+| frozen                | frozen breakfast              |        242492 |             0.72 |       62.72 |
+| frozen                | frozen dessert                |         20241 |             0.06 |       42.26 |
+| frozen                | frozen juice                  |          5147 |             0.02 |       45.21 |
+| frozen                | frozen meals                  |        408520 |             1.21 |       55.87 |
+| frozen                | frozen meat seafood           |         75083 |             0.22 |       53.06 |
+| frozen                | frozen pizza                  |        169879 |             0.50 |       58.20 |
+| frozen                | frozen produce                |        545107 |             1.61 |       54.23 |
+| frozen                | frozen vegan vegetarian       |        104096 |             0.31 |       54.45 |
+| frozen                | ice cream ice                 |        521101 |             1.54 |       49.16 |
+| frozen                | -- department total --        |       2336858 |             6.91 |       54.26 |
+| household             | air fresheners candles        |         20918 |             0.06 |       31.07 |
+| household             | cleaning products             |        124371 |             0.37 |       28.99 |
+| household             | dish detergents               |         98797 |             0.29 |       39.38 |
+| household             | food storage                  |         68852 |             0.20 |       25.54 |
+| household             | kitchen supplies              |          9620 |             0.03 |       19.48 |
+| household             | laundry                       |         98990 |             0.29 |       40.75 |
+| household             | more household                |         18405 |             0.05 |       25.01 |
+| household             | paper goods                   |        255690 |             0.76 |       52.90 |
+| household             | plates bowls cups flatware    |         45307 |             0.13 |       44.07 |
+| household             | trash bags liners             |         33702 |             0.10 |       33.70 |
+| household             | -- department total --        |        774652 |             2.29 |       40.33 |
+| international         | asian foods                   |        173614 |             0.51 |       35.13 |
+| international         | indian foods                  |         16620 |             0.05 |       40.40 |
+| international         | kosher foods                  |         12426 |             0.04 |       39.84 |
+| international         | latino foods                  |         78495 |             0.23 |       39.86 |
+| international         | -- department total --        |        281155 |             0.83 |       36.97 |
+| meat seafood          | hot dogs bacon sausage        |        318468 |             0.94 |       55.70 |
+| meat seafood          | meat counter                  |         74046 |             0.22 |       53.39 |
+| meat seafood          | packaged meat                 |         35391 |             0.10 |       54.28 |
+| meat seafood          | packaged poultry              |        124045 |             0.37 |       60.08 |
+| meat seafood          | packaged seafood              |         21840 |             0.06 |       50.89 |
+| meat seafood          | poultry counter               |        134722 |             0.40 |       61.38 |
+| meat seafood          | seafood counter               |         30726 |             0.09 |       51.73 |
+| meat seafood          | -- department total --        |        739238 |             2.19 |       56.86 |
+| missing               | missing                       |         77396 |             0.23 |       39.43 |
+| missing               | -- department total --        |         77396 |             0.23 |       39.43 |
+| other                 | other                         |         38086 |             0.11 |       40.71 |
+| other                 | -- department total --        |         38086 |             0.11 |       40.71 |
+| pantry                | baking ingredients            |        339780 |             1.00 |       30.54 |
+| pantry                | baking supplies decor         |         24786 |             0.07 |       16.76 |
+| pantry                | condiments                    |        231792 |             0.69 |       30.99 |
+| pantry                | doughs gelatins bake mixes    |        110847 |             0.33 |       39.38 |
+| pantry                | honeys syrups nectars         |         69790 |             0.21 |       35.96 |
+| pantry                | marinades meat preparation    |         65415 |             0.19 |       28.13 |
+| pantry                | oils vinegars                 |        256086 |             0.76 |       35.17 |
+| pantry                | pickled goods olives          |        117521 |             0.35 |       44.87 |
+| pantry                | preserved dips spreads        |        113879 |             0.34 |       47.00 |
+| pantry                | salad dressing toppings       |        104050 |             0.31 |       34.21 |
+| pantry                | spices seasonings             |        221371 |             0.65 |       15.29 |
+| pantry                | spreads                       |        301502 |             0.89 |       48.79 |
+| pantry                | -- department total --        |       1956819 |             5.79 |       34.74 |
+| personal care         | beauty                        |          6455 |             0.02 |       21.29 |
+| personal care         | body lotions soap             |         42905 |             0.13 |       33.04 |
+| personal care         | cold flu allergy              |         27407 |             0.08 |       23.53 |
+| personal care         | deodorants                    |         15673 |             0.05 |       23.88 |
+| personal care         | digestion                     |         28078 |             0.08 |       44.59 |
+| personal care         | eye ear care                  |          9522 |             0.03 |       22.05 |
+| personal care         | facial care                   |         12915 |             0.04 |       31.85 |
+| personal care         | feminine care                 |         20801 |             0.06 |       32.15 |
+| personal care         | first aid                     |         11411 |             0.03 |       19.59 |
+| personal care         | hair care                     |         33482 |             0.10 |       24.68 |
+| personal care         | muscles joints pain relief    |         19580 |             0.06 |       34.34 |
+| personal care         | oral hygiene                  |         66819 |             0.20 |       32.33 |
+| personal care         | protein meal replacements     |         38211 |             0.11 |       50.59 |
+| personal care         | shave needs                   |         10876 |             0.03 |       26.33 |
+| personal care         | skin care                     |         10698 |             0.03 |       24.28 |
+| personal care         | soap                          |         66832 |             0.20 |       32.02 |
+| personal care         | vitamins supplements          |         47028 |             0.14 |       31.22 |
+| personal care         | -- department total --        |        468693 |             1.39 |       32.19 |
+| pets                  | cat food care                 |         66306 |             0.20 |       62.23 |
+| pets                  | dog food care                 |         35915 |             0.11 |       56.62 |
+| pets                  | -- department total --        |        102221 |             0.30 |       60.26 |
+| produce               | fresh fruits                  |       3792661 |            11.21 |       71.88 |
+| produce               | fresh herbs                   |        393793 |             1.16 |       51.75 |
+| produce               | fresh vegetables              |       3568630 |            10.55 |       59.51 |
+| produce               | packaged produce              |        289488 |             0.86 |       69.20 |
+| produce               | packaged vegetables fruits    |       1843806 |             5.45 |       63.93 |
+| produce               | -- department total --        |       9888378 |            29.24 |       65.05 |
+| snacks                | candy chocolate               |        312020 |             0.92 |       57.30 |
+| snacks                | chips pretzels                |        753739 |             2.23 |       58.91 |
+| snacks                | cookies cakes                 |        244045 |             0.72 |       54.93 |
+| snacks                | crackers                      |        478430 |             1.41 |       56.99 |
+| snacks                | energy granola bars           |        473835 |             1.40 |       59.80 |
+| snacks                | fruit vegetable snacks        |        182498 |             0.54 |       59.28 |
+| snacks                | ice cream toppings            |         11706 |             0.03 |       26.82 |
+| snacks                | mint gum                      |         23626 |             0.07 |       56.14 |
+| snacks                | nuts seeds dried fruit        |        319019 |             0.94 |       51.94 |
+| snacks                | popcorn jerky                 |        170441 |             0.50 |       59.21 |
+| snacks                | trail mix snack mix           |         37053 |             0.11 |       62.09 |
+| snacks                | -- department total --        |       3006412 |             8.89 |       57.45 |
+| == ALL DEPARTMENTS == |                               |      33819106 |           100.00 |       59.01 |
++-----------------------+-------------------------------+---------------+------------------+-------------+
+156 rows in set (51.535 sec)
+
+--------------
+-- ADVANCED 4: Compare each aisle's reorder rate with the overall rate.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: derived tables (subqueries in FROM) + CROSS JOIN.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- One derived table holds per-aisle totals; a one-row derived table holds the
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- overall rate, which the CROSS JOIN attaches to every aisle row.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT a.aisle, s.product_lines,
+       ROUND(100.0 * s.reorder_lines / s.product_lines, 2) AS aisle_reorder_pct,
+       ROUND(overall.overall_pct, 2) AS overall_reorder_pct,
+       CASE WHEN 100.0 * s.reorder_lines / s.product_lines > overall.overall_pct
+            THEN 'Above overall' ELSE 'At or below overall' END AS vs_overall
+FROM (SELECT p.aisle_id, COUNT(*) AS product_lines, SUM(op.reordered) AS reorder_lines
+      FROM order_products AS op
+      JOIN products AS p ON p.product_id = op.product_id
+      WHERE op.reordered IN (0, 1)
+      GROUP BY p.aisle_id) AS s
+JOIN aisles AS a ON a.aisle_id = s.aisle_id
+CROSS JOIN (SELECT 100.0 * SUM(reordered) / COUNT(*) AS overall_pct
+            FROM order_products
+            WHERE reordered IN (0, 1)) AS overall
+ORDER BY aisle_reorder_pct DESC, a.aisle
+--------------
+
++-------------------------------+---------------+-------------------+---------------------+---------------------+
+| aisle                         | product_lines | aisle_reorder_pct | overall_reorder_pct | vs_overall          |
++-------------------------------+---------------+-------------------+---------------------+---------------------+
+| milk                          |        923659 |             78.18 |               59.01 | Above overall       |
+| water seltzer sparkling water |        878150 |             72.99 |               59.01 | Above overall       |
+| fresh fruits                  |       3792661 |             71.88 |               59.01 | Above overall       |
+| eggs                          |        472009 |             70.64 |               59.01 | Above overall       |
+| soy lactosefree               |        664493 |             69.24 |               59.01 | Above overall       |
+| packaged produce              |        289488 |             69.20 |               59.01 | Above overall       |
+| yogurt                        |       1507583 |             68.65 |               59.01 | Above overall       |
+| cream                         |        330358 |             68.52 |               59.01 | Above overall       |
+| bread                         |        608469 |             67.06 |               59.01 | Above overall       |
+| refrigerated                  |        599109 |             66.30 |               59.01 | Above overall       |
+| breakfast bakery              |        260621 |             65.13 |               59.01 | Above overall       |
+| energy sports drinks          |        108357 |             64.95 |               59.01 | Above overall       |
+| packaged vegetables fruits    |       1843806 |             63.93 |               59.01 | Above overall       |
+| soft drinks                   |        373816 |             63.93 |               59.01 | Above overall       |
+| white wines                   |         31646 |             63.19 |               59.01 | Above overall       |
+| frozen breakfast              |        242492 |             62.72 |               59.01 | Above overall       |
+| cat food care                 |         66306 |             62.23 |               59.01 | Above overall       |
+| trail mix snack mix           |         37053 |             62.09 |               59.01 | Above overall       |
+| prepared meals                |        103165 |             62.03 |               59.01 | Above overall       |
+| bulk dried fruits vegetables  |         18093 |             61.98 |               59.01 | Above overall       |
+| coffee                        |        215467 |             61.95 |               59.01 | Above overall       |
+| poultry counter               |        134722 |             61.38 |               59.01 | Above overall       |
+| tofu meat alternatives        |        134597 |             60.95 |               59.01 | Above overall       |
+| fresh dips tapenades          |        370827 |             60.83 |               59.01 | Above overall       |
+| lunch meat                    |        412087 |             60.66 |               59.01 | Above overall       |
+| packaged poultry              |        124045 |             60.08 |               59.01 | Above overall       |
+| granola                       |        105762 |             59.87 |               59.01 | Above overall       |
+| energy granola bars           |        473835 |             59.80 |               59.01 | Above overall       |
+| prepared soups salads         |         74864 |             59.66 |               59.01 | Above overall       |
+| fresh vegetables              |       3568630 |             59.51 |               59.01 | Above overall       |
+| fruit vegetable snacks        |        182498 |             59.28 |               59.01 | Above overall       |
+| juice nectars                 |        348283 |             59.25 |               59.01 | Above overall       |
+| popcorn jerky                 |        170441 |             59.21 |               59.01 | Above overall       |
+| chips pretzels                |        753739 |             58.91 |               59.01 | At or below overall |
+| baby food formula             |        395654 |             58.90 |               59.01 | At or below overall |
+| breakfast bars pastries       |         75004 |             58.67 |               59.01 | At or below overall |
+| packaged cheese               |       1021462 |             58.57 |               59.01 | At or below overall |
+| frozen pizza                  |        169879 |             58.20 |               59.01 | At or below overall |
+| butter                        |        264892 |             57.71 |               59.01 | At or below overall |
+| candy chocolate               |        312020 |             57.30 |               59.01 | At or below overall |
+| spirits                       |         29069 |             57.28 |               59.01 | At or below overall |
+| cereal                        |        393787 |             57.22 |               59.01 | At or below overall |
+| crackers                      |        478430 |             56.99 |               59.01 | At or below overall |
+| beers coolers                 |         50496 |             56.69 |               59.01 | At or below overall |
+| dog food care                 |         35915 |             56.62 |               59.01 | At or below overall |
+| other creams cheeses          |        320827 |             56.59 |               59.01 | At or below overall |
+| canned fruit applesauce       |         91193 |             56.30 |               59.01 | At or below overall |
+| mint gum                      |         23626 |             56.14 |               59.01 | At or below overall |
+| frozen meals                  |        408520 |             55.87 |               59.01 | At or below overall |
+| hot dogs bacon sausage        |        318468 |             55.70 |               59.01 | At or below overall |
+| refrigerated pudding desserts |         39420 |             55.36 |               59.01 | At or below overall |
+| tortillas flat bread          |        201650 |             55.16 |               59.01 | At or below overall |
+| baby accessories              |          8466 |             55.15 |               59.01 | At or below overall |
+| red wines                     |         36424 |             55.00 |               59.01 | At or below overall |
+| cookies cakes                 |        244045 |             54.93 |               59.01 | At or below overall |
+| frozen vegan vegetarian       |        104096 |             54.45 |               59.01 | At or below overall |
+| packaged meat                 |         35391 |             54.28 |               59.01 | At or below overall |
+| frozen produce                |        545107 |             54.23 |               59.01 | At or below overall |
+| frozen breads doughs          |         41740 |             54.01 |               59.01 | At or below overall |
+| meat counter                  |         74046 |             53.39 |               59.01 | At or below overall |
+| bulk grains rice dried goods  |         17839 |             53.38 |               59.01 | At or below overall |
+| buns rolls                    |        118069 |             53.14 |               59.01 | At or below overall |
+| frozen meat seafood           |         75083 |             53.06 |               59.01 | At or below overall |
+| paper goods                   |        255690 |             52.90 |               59.01 | At or below overall |
+| tea                           |        258717 |             52.76 |               59.01 | At or below overall |
+| frozen appetizers sides       |        203452 |             52.65 |               59.01 | At or below overall |
+| nuts seeds dried fruit        |        319019 |             51.94 |               59.01 | At or below overall |
+| fresh herbs                   |        393793 |             51.75 |               59.01 | At or below overall |
+| seafood counter               |         30726 |             51.73 |               59.01 | At or below overall |
+| diapers wipes                 |         25714 |             51.01 |               59.01 | At or below overall |
+| packaged seafood              |         21840 |             50.89 |               59.01 | At or below overall |
+| canned meals beans            |        282088 |             50.60 |               59.01 | At or below overall |
+| protein meal replacements     |         38211 |             50.59 |               59.01 | At or below overall |
+| fresh pasta                   |         38355 |             50.57 |               59.01 | At or below overall |
+| hot cereal pancake mixes      |        164516 |             49.97 |               59.01 | At or below overall |
+| bakery desserts               |         36372 |             49.94 |               59.01 | At or below overall |
+| ice cream ice                 |        521101 |             49.16 |               59.01 | At or below overall |
+| instant foods                 |        210604 |             49.02 |               59.01 | At or below overall |
+| specialty cheeses             |         86364 |             48.98 |               59.01 | At or below overall |
+| spreads                       |        301502 |             48.79 |               59.01 | At or below overall |
+| specialty wines champagnes    |         11659 |             48.73 |               59.01 | At or below overall |
+| pasta sauce                   |        228123 |             48.03 |               59.01 | At or below overall |
+| canned meat seafood           |         70287 |             47.89 |               59.01 | At or below overall |
+| preserved dips spreads        |        113879 |             47.00 |               59.01 | At or below overall |
+| dry pasta                     |        277935 |             45.44 |               59.01 | At or below overall |
+| frozen juice                  |          5147 |             45.21 |               59.01 | At or below overall |
+| pickled goods olives          |        117521 |             44.87 |               59.01 | At or below overall |
+| digestion                     |         28078 |             44.59 |               59.01 | At or below overall |
+| plates bowls cups flatware    |         45307 |             44.07 |               59.01 | At or below overall |
+| frozen dessert                |         20241 |             42.26 |               59.01 | At or below overall |
+| canned jarred vegetables      |        309716 |             42.25 |               59.01 | At or below overall |
+| soup broth bouillon           |        361573 |             42.24 |               59.01 | At or below overall |
+| laundry                       |         98990 |             40.75 |               59.01 | At or below overall |
+| other                         |         38086 |             40.71 |               59.01 | At or below overall |
+| cocoa drink mixes             |         22276 |             40.70 |               59.01 | At or below overall |
+| indian foods                  |         16620 |             40.40 |               59.01 | At or below overall |
+| grains rice dried goods       |        150323 |             39.90 |               59.01 | At or below overall |
+| latino foods                  |         78495 |             39.86 |               59.01 | At or below overall |
+| kosher foods                  |         12426 |             39.84 |               59.01 | At or below overall |
+| missing                       |         77396 |             39.43 |               59.01 | At or below overall |
+| dish detergents               |         98797 |             39.38 |               59.01 | At or below overall |
+| doughs gelatins bake mixes    |        110847 |             39.38 |               59.01 | At or below overall |
+| honeys syrups nectars         |         69790 |             35.96 |               59.01 | At or below overall |
+| oils vinegars                 |        256086 |             35.17 |               59.01 | At or below overall |
+| asian foods                   |        173614 |             35.13 |               59.01 | At or below overall |
+| muscles joints pain relief    |         19580 |             34.34 |               59.01 | At or below overall |
+| salad dressing toppings       |        104050 |             34.21 |               59.01 | At or below overall |
+| trash bags liners             |         33702 |             33.70 |               59.01 | At or below overall |
+| body lotions soap             |         42905 |             33.04 |               59.01 | At or below overall |
+| oral hygiene                  |         66819 |             32.33 |               59.01 | At or below overall |
+| feminine care                 |         20801 |             32.15 |               59.01 | At or below overall |
+| soap                          |         66832 |             32.02 |               59.01 | At or below overall |
+| facial care                   |         12915 |             31.85 |               59.01 | At or below overall |
+| vitamins supplements          |         47028 |             31.22 |               59.01 | At or below overall |
+| air fresheners candles        |         20918 |             31.07 |               59.01 | At or below overall |
+| condiments                    |        231792 |             30.99 |               59.01 | At or below overall |
+| baking ingredients            |        339780 |             30.54 |               59.01 | At or below overall |
+| baby bath body care           |          8909 |             29.48 |               59.01 | At or below overall |
+| cleaning products             |        124371 |             28.99 |               59.01 | At or below overall |
+| marinades meat preparation    |         65415 |             28.13 |               59.01 | At or below overall |
+| ice cream toppings            |         11706 |             26.82 |               59.01 | At or below overall |
+| shave needs                   |         10876 |             26.33 |               59.01 | At or below overall |
+| food storage                  |         68852 |             25.54 |               59.01 | At or below overall |
+| more household                |         18405 |             25.01 |               59.01 | At or below overall |
+| hair care                     |         33482 |             24.68 |               59.01 | At or below overall |
+| skin care                     |         10698 |             24.28 |               59.01 | At or below overall |
+| deodorants                    |         15673 |             23.88 |               59.01 | At or below overall |
+| cold flu allergy              |         27407 |             23.53 |               59.01 | At or below overall |
+| eye ear care                  |          9522 |             22.05 |               59.01 | At or below overall |
+| beauty                        |          6455 |             21.29 |               59.01 | At or below overall |
+| first aid                     |         11411 |             19.59 |               59.01 | At or below overall |
+| kitchen supplies              |          9620 |             19.48 |               59.01 | At or below overall |
+| baking supplies decor         |         24786 |             16.76 |               59.01 | At or below overall |
+| spices seasonings             |        221371 |             15.29 |               59.01 | At or below overall |
++-------------------------------+---------------+-------------------+---------------------+---------------------+
+134 rows in set (55.220 sec)
+
+--------------
+-- ADVANCED 5: Which products are purchased by the most distinct customers?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: CTE + COUNT(DISTINCT) + window function (DENSE_RANK).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH product_customers AS (
+    SELECT op.product_id, COUNT(DISTINCT o.user_id) AS customers,
+           COUNT(*) AS product_lines
+    FROM order_products AS op
+    JOIN orders AS o ON o.order_id = op.order_id
+    GROUP BY op.product_id
+)
+SELECT p.product_name, pc.customers, pc.product_lines,
+       ROUND(pc.product_lines / NULLIF(pc.customers, 0), 2) AS lines_per_customer,
+       DENSE_RANK() OVER (ORDER BY pc.customers DESC) AS customer_reach_rank
+FROM product_customers AS pc
+JOIN products AS p ON p.product_id = pc.product_id
+ORDER BY customer_reach_rank, p.product_id
+LIMIT 20
+--------------
+
++------------------------+-----------+---------------+--------------------+---------------------+
+| product_name           | customers | product_lines | lines_per_customer | customer_reach_rank |
++------------------------+-----------+---------------+--------------------+---------------------+
+| Banana                 |     76125 |        491291 |               6.45 |                   1 |
+| Bag of Organic Bananas |     65655 |        394930 |               6.02 |                   2 |
+| Organic Strawberries   |     61129 |        275577 |               4.51 |                   3 |
+| Organic Baby Spinach   |     56766 |        251705 |               4.43 |                   4 |
+| Large Lemon            |     48614 |        160792 |               3.31 |                   5 |
+| Limes                  |     46658 |        146660 |               3.14 |                   6 |
+| Strawberries           |     44857 |        149445 |               3.33 |                   7 |
+| Organic Hass Avocado   |     44704 |        220877 |               4.94 |                   8 |
+| Organic Avocado        |     43954 |        184224 |               4.19 |                   9 |
+| Organic Blueberries    |     38720 |        105026 |               2.71 |                  10 |
+| Organic Garlic         |     36232 |        113936 |               3.14 |                  11 |
+| Organic Yellow Onion   |     35550 |        117716 |               3.31 |                  12 |
+| Organic Zucchini       |     33981 |        109412 |               3.22 |                  13 |
+| Organic Raspberries    |     32915 |        142603 |               4.33 |                  14 |
+| Yellow Onions          |     31112 |         76929 |               2.47 |                  15 |
+| Cucumber Kirby         |     30706 |         99728 |               3.25 |                  16 |
+| Organic Grape Tomatoes |     30121 |         88078 |               2.92 |                  17 |
+| Seedless Red Grapes    |     28702 |         86748 |               3.02 |                  18 |
+| Organic Lemon          |     28205 |         91251 |               3.24 |                  19 |
+| Organic Cilantro       |     27639 |         73050 |               2.64 |                  20 |
++------------------------+-----------+---------------+--------------------+---------------------+
+20 rows in set (31.061 sec)
+
+Bye

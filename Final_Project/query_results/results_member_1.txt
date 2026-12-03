@@ -1,0 +1,397 @@
+--------------
+-- MEMBER 1: ORDER TIMING AND SHOPPING PATTERNS
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Research topic: grocery shopping patterns and product reordering behavior
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- The weekday is kept as the dataset's numeric code (0-6).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- 30 days represents 30 or more days, so averages are capped.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Techniques: GROUP BY, CTEs, window functions (RANK, LAG, running SUM),
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- correlated subquery, scalar subquery.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- BASIC 1: How many orders occur on each day code?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT order_dow, COUNT(*) AS total_orders
+FROM orders
+GROUP BY order_dow
+ORDER BY order_dow
+--------------
+
++-----------+--------------+
+| order_dow | total_orders |
++-----------+--------------+
+|         0 |       600905 |
+|         1 |       587478 |
+|         2 |       467260 |
+|         3 |       436972 |
+|         4 |       426339 |
+|         5 |       453368 |
+|         6 |       448761 |
++-----------+--------------+
+7 rows in set (1.035 sec)
+
+--------------
+-- BASIC 2: At what hours are orders placed most often?
+--------------
+
+Query OK, 0 rows affected (0.001 sec)
+
+--------------
+SELECT order_hour_of_day, COUNT(*) AS total_orders
+FROM orders
+GROUP BY order_hour_of_day
+ORDER BY order_hour_of_day
+--------------
+
++-------------------+--------------+
+| order_hour_of_day | total_orders |
++-------------------+--------------+
+|                 0 |        22758 |
+|                 1 |        12398 |
+|                 2 |         7539 |
+|                 3 |         5474 |
+|                 4 |         5527 |
+|                 5 |         9569 |
+|                 6 |        30529 |
+|                 7 |        91868 |
+|                 8 |       178201 |
+|                 9 |       257812 |
+|                10 |       288418 |
+|                11 |       284728 |
+|                12 |       272841 |
+|                13 |       277999 |
+|                14 |       283042 |
+|                15 |       283639 |
+|                16 |       272553 |
+|                17 |       228795 |
+|                18 |       182912 |
+|                19 |       140569 |
+|                20 |       104292 |
+|                21 |        78109 |
+|                22 |        61468 |
+|                23 |        40043 |
++-------------------+--------------+
+24 rows in set (0.499 sec)
+
+--------------
+-- ADVANCED 1: Rank day codes by order volume.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: CTE + window functions (SUM OVER, RANK).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH daily_counts AS (
+    SELECT order_dow, COUNT(*) AS total_orders
+    FROM orders
+    GROUP BY order_dow
+)
+SELECT order_dow, total_orders,
+       ROUND(100.0 * total_orders / SUM(total_orders) OVER (), 2) AS pct_of_orders,
+       RANK() OVER (ORDER BY total_orders DESC) AS volume_rank
+FROM daily_counts
+ORDER BY volume_rank, order_dow
+--------------
+
++-----------+--------------+---------------+-------------+
+| order_dow | total_orders | pct_of_orders | volume_rank |
++-----------+--------------+---------------+-------------+
+|         0 |       600905 |         17.56 |           1 |
+|         1 |       587478 |         17.17 |           2 |
+|         2 |       467260 |         13.66 |           3 |
+|         5 |       453368 |         13.25 |           4 |
+|         6 |       448761 |         13.12 |           5 |
+|         3 |       436972 |         12.77 |           6 |
+|         4 |       426339 |         12.46 |           7 |
++-----------+--------------+---------------+-------------+
+7 rows in set (0.993 sec)
+
+--------------
+-- ADVANCED 2: Compare each hour's volume with the previous hour.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: window functions applied directly to GROUP BY results (no CTE).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- LAG compares each hour with the one before; a running SUM gives the
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- cumulative share of the day's orders placed by the end of each hour.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT order_hour_of_day,
+       COUNT(*) AS total_orders,
+       LAG(COUNT(*)) OVER (ORDER BY order_hour_of_day) AS previous_hour_orders,
+       COUNT(*) - LAG(COUNT(*)) OVER (ORDER BY order_hour_of_day) AS difference,
+       ROUND(100.0 * SUM(COUNT(*)) OVER (ORDER BY order_hour_of_day)
+                   / SUM(COUNT(*)) OVER (), 2) AS cumulative_pct_of_orders
+FROM orders
+GROUP BY order_hour_of_day
+ORDER BY order_hour_of_day
+--------------
+
++-------------------+--------------+----------------------+------------+--------------------------+
+| order_hour_of_day | total_orders | previous_hour_orders | difference | cumulative_pct_of_orders |
++-------------------+--------------+----------------------+------------+--------------------------+
+|                 0 |        22758 |                 NULL |       NULL |                     0.67 |
+|                 1 |        12398 |                22758 |     -10360 |                     1.03 |
+|                 2 |         7539 |                12398 |      -4859 |                     1.25 |
+|                 3 |         5474 |                 7539 |      -2065 |                     1.41 |
+|                 4 |         5527 |                 5474 |         53 |                     1.57 |
+|                 5 |         9569 |                 5527 |       4042 |                     1.85 |
+|                 6 |        30529 |                 9569 |      20960 |                     2.74 |
+|                 7 |        91868 |                30529 |      61339 |                     5.43 |
+|                 8 |       178201 |                91868 |      86333 |                    10.64 |
+|                 9 |       257812 |               178201 |      79611 |                    18.17 |
+|                10 |       288418 |               257812 |      30606 |                    26.60 |
+|                11 |       284728 |               288418 |      -3690 |                    34.93 |
+|                12 |       272841 |               284728 |     -11887 |                    42.90 |
+|                13 |       277999 |               272841 |       5158 |                    51.03 |
+|                14 |       283042 |               277999 |       5043 |                    59.30 |
+|                15 |       283639 |               283042 |        597 |                    67.59 |
+|                16 |       272553 |               283639 |     -11086 |                    75.56 |
+|                17 |       228795 |               272553 |     -43758 |                    82.25 |
+|                18 |       182912 |               228795 |     -45883 |                    87.59 |
+|                19 |       140569 |               182912 |     -42343 |                    91.70 |
+|                20 |       104292 |               140569 |     -36277 |                    94.75 |
+|                21 |        78109 |               104292 |     -26183 |                    97.03 |
+|                22 |        61468 |                78109 |     -16641 |                    98.83 |
+|                23 |        40043 |                61468 |     -21425 |                   100.00 |
++-------------------+--------------+----------------------+------------+--------------------------+
+24 rows in set (0.970 sec)
+
+--------------
+-- ADVANCED 3: Which hour is most popular within each day code?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: correlated subquery. For each day/hour row, the inner query
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- finds the highest hourly count for that same day (peak.order_dow = dh.order_dow).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Ties return multiple hours.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT dh.order_dow, dh.order_hour_of_day, dh.total_orders
+FROM (SELECT order_dow, order_hour_of_day, COUNT(*) AS total_orders
+      FROM orders
+      GROUP BY order_dow, order_hour_of_day) AS dh
+WHERE dh.total_orders = (
+    SELECT MAX(peak.total_orders)
+    FROM (SELECT order_dow, COUNT(*) AS total_orders
+          FROM orders
+          GROUP BY order_dow, order_hour_of_day) AS peak
+    WHERE peak.order_dow = dh.order_dow
+)
+ORDER BY dh.order_dow, dh.order_hour_of_day
+--------------
+
++-----------+-------------------+--------------+
+| order_dow | order_hour_of_day | total_orders |
++-----------+-------------------+--------------+
+|         0 |                14 |        54552 |
+|         1 |                10 |        55671 |
+|         2 |                10 |        39230 |
+|         3 |                10 |        36040 |
+|         4 |                10 |        35034 |
+|         5 |                10 |        38313 |
+|         6 |                14 |        38748 |
++-----------+-------------------+--------------+
+7 rows in set (2.762 sec)
+
+--------------
+-- ADVANCED 4: How do ordering gaps vary by time of day?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Technique: CASE grouping + scalar subquery (overall average gap),
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- so each time group is compared with the overall average.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT CASE WHEN order_hour_of_day < 6 THEN '1. Overnight (00-05)'
+            WHEN order_hour_of_day < 12 THEN '2. Morning (06-11)'
+            WHEN order_hour_of_day < 18 THEN '3. Afternoon (12-17)'
+            ELSE '4. Evening (18-23)' END AS time_group,
+       COUNT(*) AS repeat_orders,
+       ROUND(AVG(days_since_prior_order), 2) AS avg_days_between_orders,
+       ROUND(AVG(days_since_prior_order)
+             - (SELECT AVG(days_since_prior_order) FROM orders), 2) AS diff_from_overall_avg
+FROM orders
+WHERE days_since_prior_order IS NOT NULL
+GROUP BY time_group
+ORDER BY time_group
+--------------
+
++----------------------+---------------+-------------------------+-----------------------+
+| time_group           | repeat_orders | avg_days_between_orders | diff_from_overall_avg |
++----------------------+---------------+-------------------------+-----------------------+
+| 1. Overnight (00-05) |         59215 |                   11.96 |                  0.84 |
+| 2. Morning (06-11)   |       1067959 |                   10.92 |                 -0.19 |
+| 3. Afternoon (12-17) |       1518982 |                   11.26 |                  0.14 |
+| 4. Evening (18-23)   |        568718 |                   11.00 |                 -0.11 |
++----------------------+---------------+-------------------------+-----------------------+
+4 rows in set (3.090 sec)
+
+--------------
+-- ADVANCED 5: For each customer, which hour has the most orders?
+--------------
+
+Query OK, 0 rows affected (0.001 sec)
+
+--------------
+-- Technique: chained CTEs + window functions with PARTITION BY.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Ties return multiple hours. Only customers with at least 10 observed orders.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH customer_hours AS (
+    SELECT user_id, order_hour_of_day, COUNT(*) AS hour_orders
+    FROM orders
+    GROUP BY user_id, order_hour_of_day
+), ranked AS (
+    SELECT user_id, order_hour_of_day, hour_orders,
+           SUM(hour_orders) OVER (PARTITION BY user_id) AS total_orders,
+           RANK() OVER (PARTITION BY user_id ORDER BY hour_orders DESC) AS hour_rank
+    FROM customer_hours
+)
+SELECT user_id, order_hour_of_day, hour_orders, total_orders
+FROM ranked
+WHERE hour_rank = 1 AND total_orders >= 10
+ORDER BY total_orders DESC, user_id, order_hour_of_day
+LIMIT 50
+--------------
+
++---------+-------------------+-------------+--------------+
+| user_id | order_hour_of_day | hour_orders | total_orders |
++---------+-------------------+-------------+--------------+
+|     210 |                17 |          12 |          100 |
+|     310 |                 9 |          23 |          100 |
+|     313 |                 9 |          16 |          100 |
+|     690 |                16 |          21 |          100 |
+|     786 |                21 |          11 |          100 |
+|     964 |                18 |          20 |          100 |
+|    1024 |                 9 |          18 |          100 |
+|    1310 |                11 |          20 |          100 |
+|    1420 |                 8 |          17 |          100 |
+|    1428 |                 8 |          23 |          100 |
+|    1549 |                 9 |          13 |          100 |
+|    1563 |                13 |          20 |          100 |
+|    1666 |                14 |          13 |          100 |
+|    1683 |                12 |          18 |          100 |
+|    1868 |                11 |          14 |          100 |
+|    1958 |                10 |          19 |          100 |
+|    2231 |                 7 |          12 |          100 |
+|    2231 |                20 |          12 |          100 |
+|    2387 |                11 |          19 |          100 |
+|    2405 |                12 |          18 |          100 |
+|    3377 |                15 |          20 |          100 |
+|    3514 |                10 |          22 |          100 |
+|    3742 |                21 |          22 |          100 |
+|    3960 |                 8 |          13 |          100 |
+|    4199 |                13 |          17 |          100 |
+|    4229 |                 8 |          26 |          100 |
+|    4284 |                12 |          12 |          100 |
+|    4356 |                 9 |          38 |          100 |
+|    4382 |                14 |          14 |          100 |
+|    4490 |                 9 |          34 |          100 |
+|    4499 |                16 |          11 |          100 |
+|    4558 |                11 |          15 |          100 |
+|    4563 |                 8 |          17 |          100 |
+|    4693 |                16 |          11 |          100 |
+|    4711 |                 9 |          30 |          100 |
+|    4764 |                10 |          22 |          100 |
+|    4807 |                 9 |          11 |          100 |
+|    4807 |                23 |          11 |          100 |
+|    5003 |                14 |          19 |          100 |
+|    5101 |                11 |          14 |          100 |
+|    5191 |                13 |          11 |          100 |
+|    5199 |                16 |          22 |          100 |
+|    5296 |                15 |          14 |          100 |
+|    5296 |                16 |          14 |          100 |
+|    5329 |                 9 |          15 |          100 |
+|    5449 |                10 |          12 |          100 |
+|    5449 |                16 |          12 |          100 |
+|    5732 |                 8 |          11 |          100 |
+|    5912 |                11 |          15 |          100 |
+|    5932 |                12 |          13 |          100 |
++---------+-------------------+-------------+--------------+
+50 rows in set (17.522 sec)
+
+Bye

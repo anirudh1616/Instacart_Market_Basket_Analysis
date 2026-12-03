@@ -1,0 +1,502 @@
+--------------
+-- MEMBER 4: BASKET COMPOSITION AND DEPARTMENT BEHAVIOR
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Research topic: grocery shopping patterns and product reordering behavior.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- MySQL 8+. Uses the normalized products -> aisles -> departments relationship.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Each order-product row represents one product line, not revenue or quantity.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- The dataset supplies products for prior/train orders, not test-order products.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Queries may take time on the full 33.8 million-row order_products table.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+USE instacart_normalized
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- BASIC 1: How many product lines appear in each department?
+--------------
+
+Query OK, 0 rows affected (0.001 sec)
+
+--------------
+SELECT d.department, COUNT(*) AS product_lines
+FROM order_products AS op
+JOIN products AS p ON p.product_id = op.product_id
+JOIN aisles AS a ON a.aisle_id = p.aisle_id
+JOIN departments AS d ON d.department_id = a.department_id
+GROUP BY d.department_id, d.department
+ORDER BY product_lines DESC, d.department
+--------------
+
++-----------------+---------------+
+| department      | product_lines |
++-----------------+---------------+
+| produce         |       9888378 |
+| dairy eggs      |       5631067 |
+| snacks          |       3006412 |
+| beverages       |       2804175 |
+| frozen          |       2336858 |
+| pantry          |       1956819 |
+| bakery          |       1225181 |
+| canned goods    |       1114857 |
+| deli            |       1095540 |
+| dry goods pasta |        905340 |
+| household       |        774652 |
+| meat seafood    |        739238 |
+| breakfast       |        739069 |
+| personal care   |        468693 |
+| babies          |        438743 |
+| international   |        281155 |
+| alcohol         |        159294 |
+| pets            |        102221 |
+| missing         |         77396 |
+| other           |         38086 |
+| bulk            |         35932 |
++-----------------+---------------+
+21 rows in set (57.361 sec)
+
+--------------
+-- BASIC 2: What is the average number of product lines per observed basket?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT ROUND(COUNT(*) / NULLIF(COUNT(DISTINCT order_id), 0), 2) AS avg_lines_per_basket,
+       COUNT(DISTINCT order_id) AS baskets_with_product_details
+FROM order_products
+--------------
+
++----------------------+------------------------------+
+| avg_lines_per_basket | baskets_with_product_details |
++----------------------+------------------------------+
+|                10.11 |                      3346083 |
++----------------------+------------------------------+
+1 row in set (49.040 sec)
+
+--------------
+-- ADVANCED 1: What share of product lines belongs to each department?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH department_counts AS (
+    SELECT d.department_id, d.department, COUNT(*) AS product_lines
+    FROM order_products AS op
+    JOIN products AS p ON p.product_id = op.product_id
+    JOIN aisles AS a ON a.aisle_id = p.aisle_id
+    JOIN departments AS d ON d.department_id = a.department_id
+    GROUP BY d.department_id, d.department
+)
+SELECT department, product_lines,
+       ROUND(100.0 * product_lines / SUM(product_lines) OVER (), 2) AS pct_of_product_lines,
+       RANK() OVER (ORDER BY product_lines DESC) AS department_rank
+FROM department_counts
+ORDER BY department_rank, department
+--------------
+
++-----------------+---------------+----------------------+-----------------+
+| department      | product_lines | pct_of_product_lines | department_rank |
++-----------------+---------------+----------------------+-----------------+
+| produce         |       9888378 |                29.24 |               1 |
+| dairy eggs      |       5631067 |                16.65 |               2 |
+| snacks          |       3006412 |                 8.89 |               3 |
+| beverages       |       2804175 |                 8.29 |               4 |
+| frozen          |       2336858 |                 6.91 |               5 |
+| pantry          |       1956819 |                 5.79 |               6 |
+| bakery          |       1225181 |                 3.62 |               7 |
+| canned goods    |       1114857 |                 3.30 |               8 |
+| deli            |       1095540 |                 3.24 |               9 |
+| dry goods pasta |        905340 |                 2.68 |              10 |
+| household       |        774652 |                 2.29 |              11 |
+| meat seafood    |        739238 |                 2.19 |              12 |
+| breakfast       |        739069 |                 2.19 |              13 |
+| personal care   |        468693 |                 1.39 |              14 |
+| babies          |        438743 |                 1.30 |              15 |
+| international   |        281155 |                 0.83 |              16 |
+| alcohol         |        159294 |                 0.47 |              17 |
+| pets            |        102221 |                 0.30 |              18 |
+| missing         |         77396 |                 0.23 |              19 |
+| other           |         38086 |                 0.11 |              20 |
+| bulk            |         35932 |                 0.11 |              21 |
++-----------------+---------------+----------------------+-----------------+
+21 rows in set (1 min 2.318 sec)
+
+--------------
+-- ADVANCED 2: How many baskets are small, medium, or large?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- These basket size thresholds are illustrative choices.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH basket_sizes AS (
+    SELECT order_id, COUNT(*) AS product_lines
+    FROM order_products
+    GROUP BY order_id
+), basket_groups AS (
+    SELECT CASE WHEN product_lines <= 5 THEN '1. Small (1-5)'
+                WHEN product_lines <= 15 THEN '2. Medium (6-15)'
+                ELSE '3. Large (16+)' END AS basket_group,
+           product_lines
+    FROM basket_sizes
+)
+SELECT basket_group, COUNT(*) AS baskets,
+       ROUND(AVG(product_lines), 2) AS avg_product_lines,
+       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 2) AS pct_of_baskets
+FROM basket_groups
+GROUP BY basket_group
+ORDER BY basket_group
+--------------
+
++------------------+---------+-------------------+----------------+
+| basket_group     | baskets | avg_product_lines | pct_of_baskets |
++------------------+---------+-------------------+----------------+
+| 1. Small (1-5)   | 1040538 |              3.18 |          31.10 |
+| 2. Medium (6-15) | 1655678 |              9.67 |          49.48 |
+| 3. Large (16+)   |  649867 |             22.31 |          19.42 |
++------------------+---------+-------------------+----------------+
+3 rows in set (8.959 sec)
+
+--------------
+-- ADVANCED 3: Which department pairs occur most often in the same basket?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- DISTINCT prevents several products in one department from multiplying pairs.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH basket_departments AS (
+    SELECT DISTINCT op.order_id, a.department_id
+    FROM order_products AS op
+    JOIN products AS p ON p.product_id = op.product_id
+    JOIN aisles AS a ON a.aisle_id = p.aisle_id
+    WHERE a.department_id IS NOT NULL
+), pairs AS (
+    SELECT b1.department_id AS dept1, b2.department_id AS dept2,
+           COUNT(*) AS baskets_together
+    FROM basket_departments AS b1
+    JOIN basket_departments AS b2
+      ON b1.order_id = b2.order_id AND b1.department_id < b2.department_id
+    GROUP BY b1.department_id, b2.department_id
+)
+SELECT d1.department AS department_1, d2.department AS department_2, p.baskets_together
+FROM pairs AS p
+JOIN departments AS d1 ON d1.department_id = p.dept1
+JOIN departments AS d2 ON d2.department_id = p.dept2
+ORDER BY p.baskets_together DESC, department_1, department_2
+LIMIT 10
+--------------
+
++--------------+--------------+------------------+
+| department_1 | department_2 | baskets_together |
++--------------+--------------+------------------+
+| produce      | dairy eggs   |          1841091 |
+| produce      | snacks       |          1128643 |
+| produce      | beverages    |          1117258 |
+| dairy eggs   | snacks       |          1079502 |
+| beverages    | dairy eggs   |          1074107 |
+| frozen       | produce      |           999677 |
+| produce      | pantry       |           961552 |
+| frozen       | dairy eggs   |           950433 |
+| pantry       | dairy eggs   |           902418 |
+| beverages    | snacks       |           767732 |
++--------------+--------------+------------------+
+10 rows in set (6 min 17.615 sec)
+
+--------------
+-- ADVANCED 4: How does reorder share vary by basket size?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH basket_stats AS (
+    SELECT order_id, COUNT(*) AS product_lines, SUM(reordered) AS reordered_lines
+    FROM order_products
+    WHERE reordered IN (0, 1)
+    GROUP BY order_id
+), grouped AS (
+    SELECT CASE WHEN product_lines <= 5 THEN '1. Small (1-5)'
+                WHEN product_lines <= 15 THEN '2. Medium (6-15)'
+                ELSE '3. Large (16+)' END AS basket_group,
+           product_lines, reordered_lines
+    FROM basket_stats
+)
+SELECT basket_group, COUNT(*) AS baskets,
+       ROUND(100.0 * SUM(reordered_lines) / SUM(product_lines), 2) AS reorder_pct_of_lines,
+       ROUND(AVG(100.0 * reordered_lines / product_lines), 2) AS avg_basket_reorder_pct
+FROM grouped
+GROUP BY basket_group
+ORDER BY basket_group
+--------------
+
++------------------+---------+----------------------+------------------------+
+| basket_group     | baskets | reorder_pct_of_lines | avg_basket_reorder_pct |
++------------------+---------+----------------------+------------------------+
+| 1. Small (1-5)   | 1040538 |                62.21 |                  63.20 |
+| 2. Medium (6-15) | 1655678 |                58.00 |                  58.10 |
+| 3. Large (16+)   |  649867 |                59.38 |                  59.12 |
++------------------+---------+----------------------+------------------------+
+3 rows in set (12.766 sec)
+
+--------------
+-- ADVANCED 5: Which department is most frequent in each customer basket?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+WITH basket_department_counts AS (
+    SELECT op.order_id, a.department_id, COUNT(*) AS product_lines
+    FROM order_products AS op
+    JOIN products AS p ON p.product_id = op.product_id
+    JOIN aisles AS a ON a.aisle_id = p.aisle_id
+    GROUP BY op.order_id, a.department_id
+), ranked AS (
+    SELECT order_id, department_id, product_lines,
+           RANK() OVER (PARTITION BY order_id ORDER BY product_lines DESC) AS department_rank
+    FROM basket_department_counts
+)
+SELECT r.order_id, d.department, r.product_lines
+FROM ranked AS r
+JOIN departments AS d ON d.department_id = r.department_id
+WHERE r.department_rank = 1
+ORDER BY r.order_id, d.department
+LIMIT 50
+--------------
+
++----------+---------------+---------------+
+| order_id | department    | product_lines |
++----------+---------------+---------------+
+|        1 | produce       |             4 |
+|        2 | pantry        |             5 |
+|        3 | dairy eggs    |             3 |
+|        3 | produce       |             3 |
+|        4 | breakfast     |             4 |
+|        4 | snacks        |             4 |
+|        5 | produce       |             7 |
+|        6 | household     |             2 |
+|        7 | beverages     |             1 |
+|        7 | frozen        |             1 |
+|        8 | bakery        |             1 |
+|        9 | produce       |             4 |
+|       10 | produce       |            10 |
+|       11 | canned goods  |             1 |
+|       11 | deli          |             1 |
+|       11 | frozen        |             1 |
+|       11 | pantry        |             1 |
+|       11 | snacks        |             1 |
+|       12 | beverages     |             4 |
+|       13 | beverages     |             6 |
+|       14 | frozen        |             4 |
+|       15 | personal care |             2 |
+|       16 | snacks        |             2 |
+|       18 | produce       |            10 |
+|       19 | produce       |             2 |
+|       20 | produce       |             3 |
+|       21 | deli          |             2 |
+|       22 | produce       |             5 |
+|       23 | produce       |             7 |
+|       24 | frozen        |             3 |
+|       25 | frozen        |             5 |
+|       26 | produce       |             4 |
+|       27 | produce       |             9 |
+|       28 | dairy eggs    |             8 |
+|       29 | produce       |             4 |
+|       30 | beverages     |             1 |
+|       30 | dairy eggs    |             1 |
+|       30 | frozen        |             1 |
+|       31 | produce       |             6 |
+|       32 | produce       |             4 |
+|       33 | beverages     |             2 |
+|       33 | dairy eggs    |             2 |
+|       33 | frozen        |             2 |
+|       35 | snacks        |             2 |
+|       36 | dairy eggs    |             3 |
+|       36 | produce       |             3 |
+|       37 | snacks        |             3 |
+|       38 | produce       |             6 |
+|       39 | produce       |             4 |
+|       40 | dairy eggs    |             2 |
++----------+---------------+---------------+
+50 rows in set (9 min 17.668 sec)
+
+--------------
+-- =====================================================================
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- ADDED FOR THE FINAL DASHBOARD: view, index, and late-night query.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Run views.sql and indexes.sql first. They create v_order_lines_dept and
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- idx_orders_hour, and indexes.sql shows EXPLAIN before and after the index.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- =====================================================================
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- ADVANCED 6: What do customers buy late at night (hour 22 and later)?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- Uses the view (4-table join) and the index on orders(order_hour_of_day).
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- STRAIGHT_JOIN makes MySQL start from orders. Without it, MySQL 8.0 ignored the
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- index and checked all 33.8 million product lines: 133 s instead of 9 s with a
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- 1 GB buffer pool. With the default 128 MB, this version takes about a minute.
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+SELECT v.department, COUNT(*) AS product_lines,
+       ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (), 2) AS late_night_pct,
+       RANK() OVER (ORDER BY COUNT(*) DESC) AS department_rank
+FROM orders AS o
+STRAIGHT_JOIN v_order_lines_dept AS v ON v.order_id = o.order_id
+WHERE o.order_hour_of_day >= 22
+GROUP BY v.department_id, v.department
+ORDER BY department_rank, v.department
+--------------
+
++-----------------+---------------+----------------+-----------------+
+| department      | product_lines | late_night_pct | department_rank |
++-----------------+---------------+----------------+-----------------+
+| produce         |        342922 |          31.70 |               1 |
+| dairy eggs      |        179210 |          16.57 |               2 |
+| snacks          |         88130 |           8.15 |               3 |
+| beverages       |         76625 |           7.08 |               4 |
+| frozen          |         73883 |           6.83 |               5 |
+| pantry          |         64595 |           5.97 |               6 |
+| canned goods    |         36374 |           3.36 |               7 |
+| bakery          |         36073 |           3.34 |               8 |
+| deli            |         34152 |           3.16 |               9 |
+| dry goods pasta |         29710 |           2.75 |              10 |
+| breakfast       |         23228 |           2.15 |              11 |
+| meat seafood    |         23126 |           2.14 |              12 |
+| household       |         23107 |           2.14 |              13 |
+| babies          |         16576 |           1.53 |              14 |
+| personal care   |         14418 |           1.33 |              15 |
+| international   |          9513 |           0.88 |              16 |
+| missing         |          2643 |           0.24 |              17 |
+| pets            |          2516 |           0.23 |              18 |
+| alcohol         |          2393 |           0.22 |              19 |
+| bulk            |          1293 |           0.12 |              20 |
+| other           |          1151 |           0.11 |              21 |
++-----------------+---------------+----------------+-----------------+
+21 rows in set (7.317 sec)
+
+--------------
+-- ADVANCED 7: How does MySQL run the late-night query?
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+-- In the plan, look for "Covering index range scan on o using idx_orders_hour".
+--------------
+
+Query OK, 0 rows affected (0.000 sec)
+
+--------------
+EXPLAIN FORMAT=TREE
+SELECT v.department, COUNT(*) AS product_lines
+FROM orders AS o
+STRAIGHT_JOIN v_order_lines_dept AS v ON v.order_id = o.order_id
+WHERE o.order_hour_of_day >= 22
+GROUP BY v.department_id, v.department
+--------------
+
++-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| EXPLAIN                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
++-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+| -> Table scan on <temporary>
+    -> Aggregate using temporary table
+        -> Nested loop inner join  (cost=2.56e+6 rows=2.11e+6)
+            -> Nested loop inner join  (cost=1.82e+6 rows=2.11e+6)
+                -> Nested loop inner join  (cost=1.08e+6 rows=2.11e+6)
+                    -> Nested loop inner join  (cost=341442 rows=2.11e+6)
+                        -> Filter: (o.order_hour_of_day >= 22)  (cost=41663 rows=207300)
+                            -> Covering index range scan on o using idx_orders_hour over (22 <= order_hour_of_day)  (cost=41663 rows=207300)
+                        -> Covering index lookup on op using PRIMARY (order_id = o.order_id)  (cost=0.426 rows=10.2)
+                    -> Single-row index lookup on p using PRIMARY (product_id = op.product_id)  (cost=0.25 rows=1)
+                -> Single-row index lookup on a using PRIMARY (aisle_id = p.aisle_id)  (cost=0.25 rows=1)
+            -> Single-row index lookup on d using PRIMARY (department_id = a.department_id)  (cost=0.25 rows=1)
+ |
++-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+1 row in set (0.004 sec)
+
+Bye
