@@ -11,6 +11,10 @@ remain in the main repository.
 A Streamlit app that answers one question with live SQL: **What drives grocery
 shopping patterns and reordering?** It has 13 charts in four tabs, one tab per member.
 
+![Dashboard overview](../dashboard_notes/screenshots/fig_7_01_overview.png)
+
+More screenshots are in [`dashboard_notes/screenshots`](../dashboard_notes/screenshots).
+
 ### Files
 
 | File | What it does |
