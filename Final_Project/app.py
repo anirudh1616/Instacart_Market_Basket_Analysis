@@ -334,7 +334,7 @@ def tab_member_3():
 
 # ------------------------------------------------------------------ member 4
 def tab_member_4():
-    # Chart 1: ADVANCED 6 (presented) - late-night share vs all day, plus the live view/index check.
+    # Chart 1: ADVANCED 6 (presented) - late-night share vs all day.
     late_night()
     st.divider()
 
@@ -363,7 +363,7 @@ def tab_member_4():
 
 @st.fragment
 def late_night():
-    """Late-night chart plus live checks. A fragment, so its slider reruns only this part."""
+    """Late-night chart. A fragment, so its slider reruns only this part."""
     start_hour = st.slider("Late night starts at hour", 20, 23, 22, key="start_hour")
 
     def late(df):
@@ -383,46 +383,6 @@ def late_night():
 
     chart("m4_late_night", "What do customers buy late at night?", {"start_hour": start_hour}, late, late_insight,
           table=True, label="ADVANCED 6 (presented) · view + index + STRAIGHT_JOIN")
-    live_check({"start_hour": start_hour})
-
-
-def live_check(params):
-    """Run the view and the index live on the base tables."""
-    st.markdown("##### Live check on the base tables: view and index")
-    try:
-        started = time.perf_counter()
-        count = db.run_live("m4_late_count", params).iloc[0, 0]
-        ms = (time.perf_counter() - started) * 1000
-        plan = db.run_live("m4_late_explain", params)
-        st.markdown(f"MySQL just counted **{count:,} orders** from hour {params['start_hour']} in the `orders` table "
-                    f"in **{ms:,.0f} ms**, using the index `idx_orders_hour`."
-                    if plan["key"].iloc[0] == "idx_orders_hour" else
-                    f"MySQL counted **{count:,} orders** in {ms:,.0f} ms. Run `indexes.sql` to add the index.")
-        sql_expander("m4_late_count", params)
-        with st.expander("Show EXPLAIN for the late-night join (orders + view)"):
-            st.dataframe(plan[["table", "type", "key", "rows", "Extra"]], hide_index=True, width="stretch")
-            st.caption("MySQL starts from orders (o) with a range scan on the index, then looks up the tables inside the view.")
-        if st.button("Run the full late-night join live", help="Reads the base tables through the view. "
-                     "It can take a minute or more the first time, then it is cached for one hour."):
-            with st.spinner("Joining five tables through the view. This can take a minute or more..."):
-                started = time.perf_counter()
-                live = query("m4_late_live", **params)
-                seconds = time.perf_counter() - started
-            summary = query("m4_late_night", **params)
-            both = live.merge(summary, on="department", suffixes=("_live", "_summary"))
-            same = len(both) == len(live) == len(summary) and (
-                both["product_lines_live"] == both["product_lines_summary"]).all()
-            how = "from the cache" if seconds < 0.1 else f"in {seconds:.1f} seconds"
-            if same:
-                st.success(f"The live join returned {live['product_lines'].sum():,.0f} product lines {how}. "
-                           f"All {len(live)} departments match the chart above.")
-            else:
-                st.warning("The live result differs from the chart. Run `dashboard_prep.sql` again.")
-            sql_expander("m4_late_live", params)
-    except SQLAlchemyError:
-        st.error("The live query failed. Check that MySQL is still running, then reload the page.")
-
-
 # ---------------------------------------------------------------------- page
 try:
     DAYS, HOUR_FROM, HOUR_TO, DEPT, DEPT_NAME, TOP_N, MIN_LINES = sidebar()
